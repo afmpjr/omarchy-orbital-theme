@@ -4,6 +4,13 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Bundled [`orbital.tray`](plugins/orbital.tray/), [`orbital.power`](plugins/orbital.power/), and [`orbital.indicators`](plugins/orbital.indicators/):
+  - `orbital.tray` replaces `omarchy.tray` (`clonedFrom`) with a popup drawer featuring **Quick access** (Bluetooth, Settings, Plugins, World clock, Power when on AC/charging, and Doctor when healthy), **Active**/**Idle** sections, a fixed legend, and full keyboard navigation.
+  - `orbital.power` replaces `omarchy.power` (`clonedFrom`), staying hidden on AC/charging/desktops and appearing on the bar only while discharging on battery.
+  - `orbital.indicators` replaces `omarchy.indicators` (`clonedFrom`) with a grouped status card (**On now**, **Off**, **Needs setup**, **Checking…**), plain-language rows, inline confirmation, and one-step `voxtype` voice service setup.
+- Synced [`orbital.doctor`](plugins/orbital.doctor/): added the live **Usage** view (`UsagePanel.qml`, `UsageController.qml`, `usage-snapshot.py`, `scripts/usage-terminate.py`) with per-group/per-process Close / Force quit and user-service Stop / Start again controls, anomaly-only bar visibility (`showOnlyOnAnomaly: true`), plain-language copy, `ORBITAL_LANG`-only locale override, and preserved multi-disk SMART alerts (ST-237) and portable script resolution.
+- Synced [`orbital.workspaces`](plugins/orbital.workspaces/): added `WorkspacesModel.js` to reconcile all chip state from one atomic `hyprctl --batch` snapshot so closed windows and stale focus never linger.
+- Updated `install.sh` default bar layout for new installs (`orbital.tray`, `orbital.indicators`, `omarchy.network`, `omarchy.audio`, `orbital.power`, `orbital.keyboard`, `orbital.divider`, `orbital.clock`, `orbital.doctor`, `orbital.notifications`, moving Bluetooth/omasettings/omaplug/elsewhen into Tray Quick access) while continuing to preserve existing bars and widgets by default on upgrades.
 - New `orbital.run` Windows-style Run dialog (`plugins/orbital.run/`, bound to `Super+R` in `--windows-keys`):
   bottom-left anchored card with live suggestions (GUI apps, MRU history, `PATH` binaries), `Tab` completion,
   arrow history navigation, inline error feedback for unknown commands, and floating terminal execution
