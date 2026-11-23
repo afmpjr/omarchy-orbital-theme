@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import qs.Commons
 import qs.Ui
+import "WorkspacesModel.js" as WorkspacesModel
 
 // Workspace Pager — each button shows a live miniature of the windows in that
 // workspace, scaled proportionally to the monitor, positioned/sized to match
@@ -12,9 +13,15 @@ import qs.Ui
 // pager actually tells you what's running instead of an arbitrary colour.
 // Clicking a button switches to that workspace.
 //
-// Window geometry and workspace membership come from a short
-// `hyprctl clients -j` poll. HyprlandToplevel.lastIpcObject is only a cache
-// and can omit geometry until Quickshell fetches the window again.
+// Everything a chip shows (windows, occupancy, focus) comes from ONE
+// consistent snapshot of Hyprland's own IPC (`hyprctl --batch` of monitors,
+// workspaces and clients), reconciled by WorkspacesModel.js. The Quickshell
+// Hyprland models (Hyprland.workspaces / focusedWorkspace / toplevels) are
+// event-driven caches that can keep a destroyed workspace or a closed window
+// after one lost event, so they are never consulted for drawing — only
+// refreshed (and compared, to log drift) so other widgets heal too.
+// The snapshot is refreshed on relevant raw events (debounced), on a short
+// poll (window resizes emit no event) and re-verified on a slow reserve timer.
 //
 // Icon resolution (entryFor/iconSourceFor/iconIndex below) is copied from
 // orbital.dock's Dock.qml, which already solved this exact problem for the
@@ -140,29 +147,37 @@ BarWidget {
   }
 
   // ---------------------------------------------------- workspace list logic
-  function workspaceById(id) {
-    var values = Hyprland.workspaces.values
-    for (var i = 0; i < values.length; i++) {
-      if (values[i].id === id) return values[i]
-    }
-    return null
-  }
+  // Timing knobs of the resynchronisation (all in one place, none inline).
+  readonly property int eventDebounceMs: 100
+  readonly property int snapshotPollIntervalMs: 500
+  readonly property int reserveCheckIntervalMs: 5000
+  readonly property int snapshotTimeoutSeconds: 2
 
-  function workspaceIds() {
-    var ids = [1, 2, 3, 4, 5]
-    var values = Hyprland.workspaces.values
-    for (var i = 0; i < values.length; i++) {
-      var id = values[i].id
-      if (id > 0 && id <= 10 && ids.indexOf(id) === -1) ids.push(id)
-    }
-    ids.sort(function(a, b) { return a - b })
-    return ids
+  // Reconciled state, replaced only when its signature changes so that an idle
+  // desktop does not rebuild any chip.
+  property var chipIds: WorkspacesModel.PERSISTENT_WORKSPACE_IDS.slice()
+  property var chipStates: ({})
+  property int focusedWorkspaceId: -1
+  property string modelSignature: ""
+  property var lastSnapshot: null
+  property var lastReconciled: null
+
+  function applySnapshot(snapshot) {
+    var reconciled = WorkspacesModel.reconcile(snapshot)
+    root.lastSnapshot = snapshot
+    root.lastReconciled = reconciled
+    var signature = WorkspacesModel.signature(reconciled)
+    if (signature === root.modelSignature) return
+    root.modelSignature = signature
+    root.focusedWorkspaceId = reconciled.focusedId
+    if (reconciled.ids.join(",") !== root.chipIds.join(",")) root.chipIds = reconciled.ids
+    root.chipStates = reconciled.chips
   }
 
   function nextWorkspaceId() {
-    var ids = root.workspaceIds()
+    var ids = root.chipIds
     var next = ids[ids.length - 1] + 1
-    return next <= 10 ? next : 0
+    return next <= WorkspacesModel.MAX_WORKSPACE_ID ? next : 0
   }
 
   function focusWorkspace(id) {
@@ -187,52 +202,149 @@ BarWidget {
     return labels.join(", ")
   }
 
+  // ------------------------------------------------- snapshot + resync
   // Hyprland's IPC event stream has no dedicated "resize" event — dragging a
   // window's border doesn't fire movewindow, workspace, or anything else
-  // Quickshell listens to, so HyprlandToplevel.lastIpcObject's cached at/size
-  // goes stale until some unrelated event happens to refresh it. Confirmed
-  // live: `hyprctl clients -j` reflects a resize instantly, but neither the
-  // miniature nor Hyprland.refreshToplevels() picked it up — so this polls
-  // the same JSON Quickshell itself reads, directly, on a short interval,
-  // and the per-window geometry below uses this live client snapshot.
-  property var liveClients: []
+  // Quickshell listens to, so the cached at/size goes stale until some
+  // unrelated event happens to refresh it. Hence a short poll of the same
+  // snapshot, on top of the event-driven refresh below.
+  //
+  // One `hyprctl --batch` call answers monitors, workspaces and clients
+  // together, so they are mutually consistent. A watchdog terminates a hung
+  // hyprctl so it can never wedge the poll (a Process that never exits would
+  // otherwise block every later refresh).
+  property bool snapshotQueued: false
+  property int snapshotFailures: 0
+  property string lastSnapshotText: ""
+
+  function requestSnapshot() {
+    if (snapshotProcess.running) {
+      root.snapshotQueued = true
+      return
+    }
+    snapshotProcess.running = true
+    snapshotWatchdog.restart()
+  }
+
+  Timer {
+    id: snapshotWatchdog
+    interval: root.snapshotTimeoutSeconds * 1000
+    repeat: false
+    onTriggered: {
+      if (!snapshotProcess.running) return
+      console.warn("orbital.workspaces: hyprctl snapshot hung; terminating it")
+      snapshotProcess.running = false
+    }
+  }
+
+  function noteSnapshotFailure() {
+    root.snapshotFailures++
+    // Warn once per streak; the previous (last known good) state stays up.
+    if (root.snapshotFailures === 1)
+      console.warn("orbital.workspaces: could not read the Hyprland snapshot; keeping the last state")
+  }
 
   Process {
-    id: clientsPoll
-    command: ["hyprctl", "clients", "-j"]
+    id: snapshotProcess
+    command: ["hyprctl", "--batch", "j/monitors ; j/workspaces ; j/clients"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        try {
-          var list = JSON.parse(text)
-          root.liveClients = Array.isArray(list) ? list : []
-        } catch (e) {}
+        // Idle desktop: identical output as last tick, nothing to parse or
+        // reconcile (this is what keeps the 500 ms poll nearly free).
+        if (text.length > 0 && text === root.lastSnapshotText) {
+          root.snapshotFailures = 0
+          return
+        }
+        var snapshot = WorkspacesModel.parseSnapshot(text)
+        if (snapshot === null) {
+          root.lastSnapshotText = ""
+          root.noteSnapshotFailure()
+          return
+        }
+        root.lastSnapshotText = text
+        root.snapshotFailures = 0
+        root.applySnapshot(snapshot)
       }
+    }
+    onExited: {
+      snapshotWatchdog.stop()
+      if (!root.snapshotQueued) return
+      root.snapshotQueued = false
+      // Deferred: the process still reports running while it signals exit.
+      Qt.callLater(root.requestSnapshot)
     }
   }
 
   Timer {
-    interval: 500
+    interval: root.snapshotPollIntervalMs
     running: true
     repeat: true
     triggeredOnStart: true
-    onTriggered: { if (!clientsPoll.running) clientsPoll.running = true }
+    onTriggered: root.requestSnapshot()
+  }
+
+  // Ask Quickshell's cached Hyprland models to re-read the truth (they are
+  // shared with other widgets) and take a fresh snapshot for our own chips.
+  function resync() {
+    Hyprland.refreshMonitors()
+    Hyprland.refreshWorkspaces()
+    Hyprland.refreshToplevels()
+    root.requestSnapshot()
+  }
+
+  // Raw events that can change what the chips show. A burst (closing a window
+  // fires several events) collapses into a single resync.
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (event && WorkspacesModel.isRelevantEvent(event.name)) eventDebounce.restart()
+    }
+  }
+
+  Timer {
+    id: eventDebounce
+    interval: root.eventDebounceMs
+    repeat: false
+    onTriggered: root.resync()
+  }
+
+  // Reserve: even if an event never arrives, compare the cached Hyprland
+  // model with the snapshot and log + heal any drift. The refresh itself is a
+  // cheap IPC round-trip; it runs every time so the shared cache keeps
+  // converging for the other widgets too.
+  function cachedWorkspaceIds() {
+    var ids = []
+    var values = Hyprland.workspaces ? Hyprland.workspaces.values : []
+    for (var i = 0; i < values.length; i++) ids.push(values[i].id)
+    return ids
+  }
+
+  function verifyAgainstHyprlandCache() {
+    if (root.lastReconciled !== null && root.lastSnapshot !== null) {
+      var focused = Hyprland.focusedWorkspace
+      var drift = WorkspacesModel.detectDrift(root.lastReconciled, root.lastSnapshot, {
+        workspaceIds: root.cachedWorkspaceIds(),
+        focusedId: focused ? focused.id : -1
+      })
+      if (drift.length > 0)
+        console.warn("orbital.workspaces: Hyprland model drift (" + drift.join("; ") + "); resyncing")
+    }
+    root.resync()
+  }
+
+  Timer {
+    interval: root.reserveCheckIntervalMs
+    running: true
+    repeat: true
+    onTriggered: root.verifyAgainstHyprlandCache()
   }
 
   // ------------------------------------------- window list helpers
-  // Return live Hyprland client objects for this workspace. This avoids
-  // depending on a possibly incomplete HyprlandToplevel.lastIpcObject cache.
+  // Windows of one chip, from the reconciled snapshot (never from a cache).
   function windowsForWorkspace(wsId) {
-    var result = []
-    var clients = root.liveClients || []
-    for (var i = 0; i < clients.length; i++) {
-      var client = clients[i]
-      if (!client || !client.workspace || client.workspace.id !== wsId) continue
-      if (client.hidden || client.mapped === false) continue
-      if (!client.at || !client.size || client.size[0] <= 0 || client.size[1] <= 0) continue
-      result.push(client)
-    }
-    return result
+    var state = root.chipStates[wsId]
+    return state ? state.windows : []
   }
 
   // ------------------------------------------------------- drag-to-swap
@@ -334,21 +446,32 @@ BarWidget {
     id: grid
     anchors.fill: parent
     anchors.rightMargin: root.trailingGap
-    columns: root.vertical ? 1 : root.workspaceIds().length + (root.nextWorkspaceId() > 0 ? 1 : 0)
+    columns: root.vertical ? 1 : root.chipIds.length + (root.nextWorkspaceId() > 0 ? 1 : 0)
     columnSpacing: root.vertical ? 0 : Style.space(2)
     rowSpacing: root.vertical ? Style.space(2) : 0
 
     Repeater {
       id: wsRepeater
-      model: root.workspaceIds()
+      model: root.chipIds
 
       Item {
         id: wsItem
         required property int modelData
 
-        readonly property var workspace: root.workspaceById(modelData)
-        readonly property bool occupied: workspace !== null && workspace.toplevels.values.length > 0
-        readonly property bool focused: Hyprland.focusedWorkspace !== null && Hyprland.focusedWorkspace.id === modelData
+        // One reconciled state per chip (see WorkspacesModel.reconcile):
+        // occupancy and focus are plain facts of the latest Hyprland
+        // snapshot, so a chip can never be focused twice or keep a window
+        // that Hyprland no longer reports.
+        readonly property var chipState: root.chipStates[modelData] || null
+        readonly property bool occupied: chipState !== null && chipState.occupied
+        readonly property bool focused: chipState !== null && chipState.focused
+
+        // Window list refreshed only when this chip's own signature changes,
+        // so the poll does not rebuild miniatures of untouched chips.
+        readonly property string chipSignature: chipState !== null ? chipState.signature : ""
+        property var windows: []
+        onChipSignatureChanged: windows = (chipState !== null) ? chipState.windows : []
+        Component.onCompleted: windows = (chipState !== null) ? chipState.windows : []
 
         // The chip is wider than it is tall (16:9-ish) but never taller than
         // the bar itself — see chipH/thumbH above.
@@ -410,13 +533,9 @@ BarWidget {
             height: root.thumbH
             clip: true
 
-            // Re-evaluate whenever toplevels change.
-            // `workspace.toplevels` is the reactive list; touching its
-            // .values triggers a binding update on the Repeater model.
+            // Rebuilt only when this chip's snapshot signature changes.
             Repeater {
-              model: {
-                return root.windowsForWorkspace(wsItem.modelData)
-              }
+              model: wsItem.windows
 
               Rectangle {
                 required property var modelData  // hyprctl client object
