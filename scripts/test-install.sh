@@ -164,12 +164,69 @@ grep -q "hl.dsp.window.move" "$sw" || bad "orbital-workspace-swap lost its Hyprl
 wl="$REPO/plugins/orbital.account/orbital-widgets-lock"
 [[ -x $wl ]] || bad "orbital-widgets-lock missing or not executable"
 bash -n "$wl" || bad "orbital-widgets-lock does not parse"
-for py in "$REPO/plugins/orbital.doctor/usage-snapshot.py" "$REPO/plugins/orbital.doctor/scripts/usage-terminate.py"; do
+for py in \
+  "$REPO/plugins/orbital.doctor/usage-snapshot.py" \
+  "$REPO/plugins/orbital.doctor/scripts/usage-terminate.py" \
+  "$REPO/plugins/orbital.appearance/orbital-accent.py" \
+  "$REPO/plugins/orbital.settings/orbital-settings-state"; do
   [[ -x $py ]] || bad "$py missing or not executable"
   python3 -m py_compile "$py" 2>/dev/null || bad "$py does not parse"
 done
-[[ -x $HOME/.config/omarchy/plugins/orbital.doctor/usage-snapshot.py && -x $HOME/.config/omarchy/plugins/orbital.doctor/scripts/usage-terminate.py ]] || bad "installed doctor python scripts lost +x"
-ok "plugin companion scripts ship executable and parse"
+for sh in \
+  "$REPO/bin/orbital-setup" \
+  "$REPO/bin/orbital-audio" \
+  "$REPO/plugins/orbital.account/orbital-avatar" \
+  "$REPO/plugins/orbital.crash/orbital-crash-show" \
+  "$REPO/plugins/orbital.crash/orbital-crash-watch" \
+  "$REPO/plugins/orbital.doctor/omarchy-agent-doctor.sh" \
+  "$REPO/plugins/orbital.doctor/omarchy-doctor-view.sh" \
+  "$REPO/plugins/orbital.doctor/sanitize-station.sh" \
+  "$REPO/plugins/orbital.doctor/systemd-inspector.sh" \
+  "$REPO/plugins/orbital.settings/orbital-settings-apply" \
+  "$REPO/plugins/orbital.settings/orbital-settings-change"; do
+  [[ -x $sh ]] || bad "$sh missing or not executable"
+  bash -n "$sh" || bad "$sh does not parse"
+done
+for rel in \
+  usage-snapshot.py \
+  scripts/usage-terminate.py \
+  omarchy-agent-doctor.sh \
+  omarchy-doctor-view.sh \
+  sanitize-station.sh \
+  systemd-inspector.sh; do
+  [[ -x $HOME/.config/omarchy/plugins/orbital.doctor/$rel ]] || bad "installed doctor script lost +x: $rel"
+done
+if [[ -d $REPO/.git ]] && command -v git >/dev/null 2>&1; then
+  for rel in \
+    install.sh \
+    bin/orbital-audio \
+    bin/orbital-setup \
+    plugins/orbital.account/orbital-avatar \
+    plugins/orbital.account/orbital-widgets-lock \
+    plugins/orbital.appearance/orbital-accent.py \
+    plugins/orbital.crash/orbital-crash-show \
+    plugins/orbital.crash/orbital-crash-watch \
+    plugins/orbital.doctor/usage-snapshot.py \
+    plugins/orbital.doctor/scripts/usage-terminate.py \
+    plugins/orbital.doctor/omarchy-agent-doctor.sh \
+    plugins/orbital.doctor/omarchy-doctor-view.sh \
+    plugins/orbital.doctor/sanitize-station.sh \
+    plugins/orbital.doctor/systemd-inspector.sh \
+    plugins/orbital.settings/orbital-settings-apply \
+    plugins/orbital.settings/orbital-settings-change \
+    plugins/orbital.settings/orbital-settings-state \
+    plugins/orbital.workspaces/orbital-workspace-swap \
+    scripts/omarchy-agent-doctor.sh \
+    scripts/omarchy-doctor-view.sh \
+    scripts/sanitize-station.sh \
+    scripts/systemd-inspector.sh \
+    scripts/test-doctor-model.sh \
+    scripts/test-install.sh; do
+    mode="$(git -C "$REPO" ls-files -s -- "$rel" | awk '{print $1}')"
+    [[ $mode == 100755 ]] || bad "git index mode for $rel is '${mode:-untracked}', expected 100755"
+  done
+fi
+ok "plugin companion scripts ship executable (disk and git index) and parse"
 # The theme ships its own icon set (plugins/orbital.ui/icons/): the scanner gives
 # it absolute priority, so a missing or malformed file silently changes what the
 # user sees. Every name the account panel and the dock fallback ask for must exist
