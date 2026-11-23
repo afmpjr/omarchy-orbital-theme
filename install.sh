@@ -6,7 +6,9 @@
 #   ./install.sh --uninstall
 #
 #   --full  also reproduces the author's desktop: Orbital floating bar (bottom, half-size gap),
-#           dock left / workspaces center / divider + clock right, Super+S launcher binding,
+#           dock left / workspaces center / tray, indicators, network, audio, power, keyboard, divider, clock, doctor, notifications right
+#           (Bluetooth, omasettings, omaplug, and elsewhen move off the bar into the Tray Quick access drawer),
+#           Super+S launcher binding,
 #           (--refresh-theme overwrites the theme copy in themes/orbital, --theme-dir DIR keeps that copy elsewhere and links to it),
 #           (--windows-keys adds Windows-style shortcuts, opt-in and never part of --full; see hypr/orbital-keys-windows.lua),
 #           (--keep-bar keeps the bar you already use instead of switching to orbital.floating-bar),
@@ -48,16 +50,17 @@ OVERLAYS=(orbital.launcher orbital.account orbital.appearance orbital.worldclock
 LIBS=(orbital.ui)
 WIDGETS=("orbital.dock:left" "orbital.workspaces:center" "orbital.keyboard:right" "orbital.clock:right")
 EXTRA_WIDGETS=(orbital.divider)
+CLONED_WIDGETS=(orbital.tray orbital.indicators orbital.power)
 DOCTOR_ID="orbital.doctor"
 # service+overlay, not a bar widget: bundled because it is part of the Orbital lock screen.
 LOCKSCREEN=(orbital.lockscreen)
 BAR_IDS=(orbital.floating-bar orbital.bar)
 
-DRY=0 RESTART=1 BAR=0 UNINSTALL=0 FULL=0 KBLAYOUTS='' LAUNCHER_KEY=1 ALT_SHIFT=1 GESTURES=1 KEEP_BAR=0 WINDOWS_KEYS=0 REFRESH_THEME=0 THEME_TARGET='' TERM_FIX=0 ACTIVATE_THEME=0 DOCTOR=0
+DRY=0 RESTART=1 BAR=0 UNINSTALL=0 FULL=0 APPLY_LAYOUT=0 KBLAYOUTS='' LAUNCHER_KEY=1 ALT_SHIFT=1 GESTURES=1 KEEP_BAR=0 WINDOWS_KEYS=0 REFRESH_THEME=0 THEME_TARGET='' TERM_FIX=0 ACTIVATE_THEME=0 DOCTOR=1
 while (( $# )); do
   a=$1; shift
   case $a in
-    --dry-run) DRY=1 ;; --no-restart) RESTART=0 ;; --bar-widgets) BAR=1 ;; --full) FULL=1; BAR=1 ;;
+    --dry-run) DRY=1 ;; --no-restart) RESTART=0 ;; --bar-widgets) BAR=1 ;; --full) FULL=1; BAR=1; APPLY_LAYOUT=1 ;;
     --no-launcher-key) LAUNCHER_KEY=0 ;; --no-alt-shift) ALT_SHIFT=0 ;; --no-gestures) GESTURES=0 ;; --keep-bar) KEEP_BAR=1 ;; --windows-keys) WINDOWS_KEYS=1 ;; --refresh-theme) REFRESH_THEME=1 ;;
     --doctor) DOCTOR=1 ;; --no-doctor) DOCTOR=0 ;;
     --theme-dir) THEME_TARGET="${1:?--theme-dir needs a folder}"; shift ;; --fix-terminal-shortcuts) TERM_FIX=1 ;;
@@ -115,8 +118,8 @@ guided_setup() {
         choice="$(wizard_select "$header" "$default_profile" \
           'Standard (Orbital bar and widgets)' 'Standard (keep current bar and widgets)' 'Full desktop')" && status=0 || status=$?
         if (( status != 0 )); then (( step > 0 )) && ((step--)) || return 130; continue; fi
-        if [[ $choice == 'Full desktop' ]]; then FULL=1; BAR=1
-        else FULL=0; BAR=1; fi
+        if [[ $choice == 'Full desktop' ]]; then FULL=1; BAR=1; APPLY_LAYOUT=1
+        else FULL=0; BAR=1; APPLY_LAYOUT=0; fi
         ;;
       1)
         if (( FULL )); then
@@ -126,7 +129,7 @@ guided_setup() {
             'Use Orbital floating bar' 'Keep my current bar')" && status=0 || status=$?
         if (( status != 0 )); then ((step--)); continue; fi
           if [[ $choice == 'Keep my current bar' ]]; then KEEP_BAR=1; else KEEP_BAR=0; fi
-          BAR=1
+          BAR=1; APPLY_LAYOUT=1
         elif (( UPGRADE )); then
           default_profile='Keep current bar and skip widgets'
           (( KEEP_BAR && BAR )) && default_profile='Keep current bar and add Orbital widgets'
@@ -134,9 +137,9 @@ guided_setup() {
             'Keep current bar and skip widgets' 'Keep current bar and add Orbital widgets' 'Apply Orbital bar and widgets')" && status=0 || status=$?
         if (( status != 0 )); then ((step--)); continue; fi
           case $choice in
-            'Apply Orbital bar and widgets') BAR=1; KEEP_BAR=0 ;;
-            'Keep current bar and add Orbital widgets') BAR=1; KEEP_BAR=1 ;;
-            *) BAR=0; KEEP_BAR=1 ;;
+            'Apply Orbital bar and widgets') BAR=1; KEEP_BAR=0; APPLY_LAYOUT=1 ;;
+            'Keep current bar and add Orbital widgets') BAR=1; KEEP_BAR=1; APPLY_LAYOUT=0 ;;
+            *) BAR=0; KEEP_BAR=1; APPLY_LAYOUT=0 ;;
           esac
         else
           default_profile='Install Orbital bar and widgets'
@@ -146,9 +149,9 @@ guided_setup() {
             'Install Orbital bar and widgets' 'Keep current bar and add Orbital widgets' 'Keep current bar and skip widgets')" && status=0 || status=$?
         if (( status != 0 )); then ((step--)); continue; fi
           case $choice in
-            'Install Orbital bar and widgets') BAR=1; KEEP_BAR=0 ;;
-            'Keep current bar and add Orbital widgets') BAR=1; KEEP_BAR=1 ;;
-            *) BAR=0; KEEP_BAR=1 ;;
+            'Install Orbital bar and widgets') BAR=1; KEEP_BAR=0; APPLY_LAYOUT=1 ;;
+            'Keep current bar and add Orbital widgets') BAR=1; KEEP_BAR=1; APPLY_LAYOUT=0 ;;
+            *) BAR=0; KEEP_BAR=1; APPLY_LAYOUT=0 ;;
           esac
         fi
         ;;
@@ -448,7 +451,7 @@ restore_shell_json() {
 
 uninstall() {
   say "Removing Orbital plugins, Hyprland hook and crash drop-in"
-  for id in "${OVERLAYS[@]}" "${LIBS[@]}" "${BAR_IDS[@]}" "${EXTRA_WIDGETS[@]}" "${WIDGETS[@]%%:*}" "${LOCKSCREEN[@]}" "$NOTIF_ID" "$DOCTOR_ID"; do
+  for id in "${OVERLAYS[@]}" "${LIBS[@]}" "${BAR_IDS[@]}" "${EXTRA_WIDGETS[@]}" "${WIDGETS[@]%%:*}" "${CLONED_WIDGETS[@]}" "${LOCKSCREEN[@]}" "$NOTIF_ID" "$DOCTOR_ID"; do
     have_omarchy && run omarchy plugin disable "$id" 2>/dev/null || true
     run rm -rf "$PLUGINS/$id"
   done
@@ -551,7 +554,7 @@ migrate_notification_bell() {
         || warn "could not remove the retired bell $PLUGINS/$LEGACY_NOTIF_ID; remove it by hand"
     fi
   fi
-  if (( has_legacy )) && (( FULL )); then return 0; fi  # full_shell_json rewrites the layout next, shell stopped
+  if (( has_legacy )) && (( FULL || APPLY_LAYOUT )); then return 0; fi  # full_shell_json rewrites the layout next, shell stopped
   if (( has_legacy )); then
     if (( DRY )); then echo "    [dry-run] replace $LEGACY_NOTIF_ID with $NOTIF_ID in $sj"; return 0; fi
     # The running shell rewrites shell.json from memory on every change, so it
@@ -573,7 +576,7 @@ migrate_notification_bell() {
 }
 
 full_shell_json() {
-  say "Full desktop: bar and layout in shell.json"
+  say "Orbital bar and layout in shell.json"
   local sj="$SJ" tmp
   ensure_dir "$CFG/omarchy" || { problem "could not create $CFG/omarchy"; return 1; }
   if [[ ! -f $sj ]]; then
@@ -592,20 +595,51 @@ full_shell_json() {
         .bar.cornerRadius = 10 | .bar.floatGapScale = 0.5 end) |
       .bar.centerAnchor = "orbital.workspaces" |
       (.bar.layout // {}) as $l |
-      ([($l.left // [])[], ($l.center // [])[], ($l.right // [])[]]) as $all |
-      ($all | map(select(.id == "omarchy.indicators"))) as $ind |
+      ([($l.left // [])[], ($l.centerBegin // [])[], ($l.center // [])[], ($l.centerEnd // [])[], ($l.right // [])[], ($l.tray // [])[]]) as $all |
       ($l.right // []) as $right |
+      (($all | map(select(.id == "orbital.tray" or .id == "omarchy.tray")) | .[0]) // {id: "orbital.tray"}) as $raw_tray |
+      (($all | map(select(.id == "omarchy.elsewhen")) | .[0]) // null) as $elsewhen |
+      ($raw_tray
+        | .id = "orbital.tray"
+        | .pinned = (.pinned // [])
+        | .hidden = (.hidden // [])
+        | .quickAccessSettings = (
+            (.quickAccessSettings // {})
+            + (if (.quickAccessSettings["omarchy.elsewhen"]? != null) then {}
+               elif ($elsewhen != null and (($elsewhen | del(.id) | length) > 0)) then {"omarchy.elsewhen": ($elsewhen | del(.id))}
+               else {"omarchy.elsewhen": {"cities": []}} end)
+          )) as $tray |
+      ((($all | map(select(.id == "orbital.indicators" or .id == "omarchy.indicators")) | .[0]) // {id: "orbital.indicators"}) | .id = "orbital.indicators") as $ind |
+      (($all | map(select(.id == "omarchy.network")) | .[0]) // {id: "omarchy.network"}) as $net |
+      (($all | map(select(.id == "omarchy.audio")) | .[0]) // {id: "omarchy.audio"}) as $aud |
+      ((($all | map(select(.id == "orbital.power" or .id == "omarchy.power")) | .[0]) // {id: "orbital.power"}) | .id = "orbital.power") as $pwr |
+      ($right | map(select(
+        .id != "omarchy.tray" and .id != "orbital.tray"
+        and .id != "omarchy.indicators" and .id != "orbital.indicators"
+        and .id != "omarchy.network" and .id != "omarchy.audio"
+        and .id != "omarchy.power" and .id != "orbital.power"
+        and .id != "omarchy.bluetooth" and .id != "io.github.twiking.omasettings"
+        and .id != "omaplug" and .id != "omarchy.elsewhen"
+        and .id != "omarchy.agents" and .id != "omarchy.monitor"
+        and .id != "omarchy.keyboard-layout" and .id != "orbital.keyboard"
+        and .id != "orbital.divider"
+        and .id != "orbital.clock" and .id != "omarchy.clock"
+        and .id != $bellid and .id != $legacyid and .id != $docid
+      ))) as $extra_right |
       .bar.layout = {
-        left:   [{id: "orbital.dock"}],
-        center: [{id: "orbital.workspaces"}],
-        right:  ( ($right | map(select(.id == "omarchy.tray")))
-                + $ind
-                 + ($right | map(select(.id != "omarchy.tray" and .id != "omarchy.indicators"
-                                         and .id != "orbital.divider" and .id != "orbital.keyboard" and .id != "orbital.clock" and .id != "omarchy.clock" and .id != $bellid and .id != $legacyid and .id != $docid)))
-                + [{id: "orbital.keyboard"}, {id: "orbital.divider"},
-                   {id: "orbital.clock", format: "HH:mm", formatAlt: "d MMMM '"'"'W'"'"'ww yyyy", verticalFormat: "HH\n—\nmm"}]
-                + (if $doc then [{id: $docid}] else [] end)
-                + (if $bell then [{id: $bellid}] else [] end) )
+        left:        [{id: "orbital.dock"}],
+        center:      [{id: "orbital.workspaces"}],
+        centerBegin: [],
+        centerEnd:   [],
+        tray:        [],
+        right: (
+          [$tray, $ind, $net, $aud, $pwr]
+          + $extra_right
+          + [{id: "orbital.keyboard"}, {id: "orbital.divider"},
+             {id: "orbital.clock", format: "HH:mm", formatAlt: "d MMMM '"'"'W'"'"'ww yyyy", verticalFormat: "HH\n—\nmm"}]
+          + (if $doc then [{id: $docid}] else [] end)
+          + (if $bell then [{id: $bellid}] else [] end)
+        )
       }
     ' "$sj" > "$tmp"; then
     problem "could not write the bar layout into $sj (jq failed; is the file valid JSON?)"
@@ -772,9 +806,18 @@ checks() {
       grep -q '^singleton OrbitalIcons ' "$d/qmldir" || problem "plugins/$id/qmldir does not register OrbitalIcons as a singleton"
     elif [[ ! -f $d/manifest.json ]]; then
       problem "the package is incomplete: plugins/$id/manifest.json is missing"
+    else
+      while IFS= read -r rel; do
+        [[ -n $rel ]] || continue
+        [[ -f $d/$rel ]] || problem "the package is incomplete: plugins/$id/$rel is missing"
+      done < <(jq -r '.entryPoints // {} | to_entries[].value' "$d/manifest.json" 2>/dev/null)
     fi
   done
-  for f in hypr/orbital.lua hypr/orbital-keys-windows.lua systemd/orbital.conf .omarchy-theme.yml; do
+  for f in hypr/orbital.lua hypr/orbital-keys-windows.lua systemd/orbital.conf .omarchy-theme.yml \
+           plugins/orbital.workspaces/orbital-workspace-swap \
+           plugins/orbital.doctor/usage-snapshot.py plugins/orbital.doctor/scripts/usage-terminate.py \
+           plugins/orbital.doctor/omarchy-agent-doctor.sh plugins/orbital.doctor/omarchy-doctor-view.sh \
+           plugins/orbital.doctor/sanitize-station.sh plugins/orbital.doctor/systemd-inspector.sh; do
     [[ -f $REPO/$f ]] || problem "the package is incomplete: $f is missing"
   done
 
@@ -832,7 +875,7 @@ apply_plugins() {
       snapshot "$PLUGINS/$id"
       cp -r "$d" "$PLUGINS/$id" || { problem "could not copy plugins/$id into $PLUGINS"; return 1; }
     fi
-    chmod +x "$PLUGINS/$id"/orbital-* "$PLUGINS/$id"/omarchy-* "$PLUGINS/$id"/*.sh 2>/dev/null || true
+    chmod +x "$PLUGINS/$id"/orbital-* "$PLUGINS/$id"/omarchy-* "$PLUGINS/$id"/*.sh "$PLUGINS/$id"/*.py "$PLUGINS/$id"/scripts/*.py 2>/dev/null || true
   done
   # A copy that silently lost a file is exactly the "installed but broken" case we must not ship.
   for d in "$REPO"/plugins/*/; do
@@ -965,7 +1008,7 @@ apply_shell_json() {
   # is the file a rollback has to put back: snapshot it once, before anything touches it.
   snapshot "$SJ"; TOUCHED_SHELL_JSON=1
   migrate_notification_bell || return 1
-  if (( FULL )); then
+  if (( FULL || APPLY_LAYOUT )); then
     ensure_notification_bell
     if (( ! DRY )); then stop_shell; fi   # the shell rewrites shell.json from memory when it exits
     full_shell_json || return 1
@@ -1049,7 +1092,7 @@ apply_enable() {
   elif in_bar "$NOTIF_ID"; then
     warn "the bar names $NOTIF_ID but it is not installed; the bell stays empty"
   fi
-  if (( DOCTOR )) && doctor_present; then
+  if (( BAR && DOCTOR )) && doctor_present; then
     enable_best_effort "$DOCTOR_ID" || true
   fi
   # The theme ships its own bar, so use it: without this the plugins install but the user keeps
@@ -1073,14 +1116,21 @@ apply_enable() {
     echo "    disabled the unused bar: $other"
   fi
   (( BAR )) || return 0
-  if (( FULL )); then echo "    Bar layout already written by --full."; return 0; fi
+  if (( FULL || APPLY_LAYOUT )); then
+    for id in "${CLONED_WIDGETS[@]}"; do
+      enable_verified "$id" || return 1
+    done
+    echo "    Bar layout already written."
+    return 0
+  fi
   if (( DRY )); then
     for w in "${WIDGETS[@]}" "${EXTRA_WIDGETS[@]}"; do echo "    [dry-run] place ${w%%:*} in the bar (${w##*:})"; done
+    for id in "${CLONED_WIDGETS[@]}"; do echo "    [dry-run] place $id in the bar (right)"; done
     (( DOCTOR )) && doctor_present && echo "    [dry-run] place $DOCTOR_ID in the bar (right)"
     return 0
   fi
   for w in "${WIDGETS[@]}"; do place_verified "${w%%:*}" "${w##*:}" || return 1; done
-  for id in "${EXTRA_WIDGETS[@]}"; do place_verified "$id" right || return 1; done
+  for id in "${EXTRA_WIDGETS[@]}" "${CLONED_WIDGETS[@]}"; do place_verified "$id" right || return 1; done
   if (( DOCTOR )) && doctor_present; then
     place_verified "$DOCTOR_ID" right || return 1
   fi
@@ -1088,10 +1138,16 @@ apply_enable() {
   # (keyboard, divider, clock), so move them there.
   local n; n="$(jq '.bar.layout.right | length' "$SJ" 2>/dev/null || echo 0)"
   if (( n > 0 )); then
-    # keyboard, divider, clock, each to the last slot: the previous one ends up just before it.
+    # keyboard, divider, clock (and doctor/bell if present), each to the last slot.
     for id in orbital.keyboard orbital.divider orbital.clock; do
       move_verified "$id" right $((n - 1)) || return 1
     done
+    if (( DOCTOR )) && doctor_present && in_bar "$DOCTOR_ID"; then
+      move_verified "$DOCTOR_ID" right $((n - 1)) || return 1
+    fi
+    if in_bar "$NOTIF_ID"; then
+      move_verified "$NOTIF_ID" right $((n - 1)) || return 1
+    fi
   fi
 }
 
@@ -1175,8 +1231,8 @@ verify_all() {
   # must verify cleanly without them.
   local try missing
   local -a need=("${OVERLAYS[@]}" "${LOCKSCREEN[@]}")
-  (( BAR )) && need+=("${EXTRA_WIDGETS[@]}" "${WIDGETS[@]%%:*}")
-  (( DOCTOR )) && need+=("$DOCTOR_ID")
+  (( BAR )) && need+=("${EXTRA_WIDGETS[@]}" "${WIDGETS[@]%%:*}" "${CLONED_WIDGETS[@]}")
+  (( BAR && DOCTOR )) && doctor_present && need+=("$DOCTOR_ID")
   for try in $(seq 1 15); do
     list="$(omarchy plugin list 2>/dev/null || true)"; missing=()
     for id in "${need[@]}"; do
@@ -1204,7 +1260,7 @@ verify_all() {
     left="$(jq -r '[.bar.layout.left[]?.id] | join(" ")' "$SJ" 2>/dev/null || true)"
     right="$(jq -r '[.bar.layout.right[]?.id] | join(" ")' "$SJ" 2>/dev/null || true)"
     grep -qw orbital.dock <<<"$left" || problem "the dock is not in the left section of the bar (left: ${left:-empty})"
-    for w in orbital.keyboard orbital.divider orbital.clock; do
+    for w in orbital.tray orbital.indicators orbital.power orbital.keyboard orbital.divider orbital.clock; do
       grep -qw "$w" <<<"$right" || problem "$w is not in the right section of the bar (right: ${right:-empty})"
     done
     # keyboard, then the hairline, then the clock: the order is the whole point of the divider
@@ -1214,11 +1270,18 @@ verify_all() {
       || problem "the right side of the bar is out of order (want keyboard, divider, clock: ${order:-empty})"
     grep -qw orbital.workspaces <<<"$(jq -r '[.bar.layout[]?[]?.id] | join(" ")' "$SJ" 2>/dev/null || true)" \
       || problem "orbital.workspaces is not in the bar layout"
-    # The --full layout is written by this installer, so the bundled bell must be
-    # there exactly once (elsewhere the bell is best-effort and not promised).
-    if (( FULL )) && (( ! KEEP_BAR )) && bell_present; then
+    # The full/default Orbital layout is written by this installer, so the bundled bell must be
+    # there exactly once (elsewhere the bell is best-effort and not promised), and Quick access
+    # items must no longer sit directly on the bar.
+    if (( FULL || APPLY_LAYOUT )) && (( ! KEEP_BAR )) && bell_present; then
       [[ $(jq -c --arg b "$NOTIF_ID" '[.bar.layout.right[].id | select(. == $b)] | length' "$SJ") == 1 ]] \
         || problem "the notification bell ($NOTIF_ID) is missing or duplicated in the right section of the bar"
+    fi
+    if (( FULL || APPLY_LAYOUT )); then
+      local qid
+      for qid in omarchy.bluetooth io.github.twiking.omasettings omaplug omarchy.elsewhen; do
+        in_bar "$qid" && problem "$qid should be in Tray Quick access, not in the bar layout"
+      done
     fi
     # The installer never writes a bind to the retired bell, but a hand-kept
     # Hyprland config may still dispatch Super+N to it: point at it, do not fail.
@@ -1226,8 +1289,8 @@ verify_all() {
       warn "your Hyprland config still mentions jankeesvw (probably a Super+N bind); point that bind at '$NOTIF_ID' (see hypr/orbital-keys-windows.lua)"
     fi
   fi
-  if (( FULL )); then
-    (( KEEP_BAR )) || [[ $(jq -r '.bar.position' "$SJ") == bottom ]] || problem "the bar should be at the bottom with --full"
+  if (( FULL || APPLY_LAYOUT )); then
+    (( KEEP_BAR )) || [[ $(jq -r '.bar.position' "$SJ") == bottom ]] || problem "the bar should be at the bottom with the Orbital layout"
   fi
 
   # Every file the theme hooks into has to exist, or Hyprland takes the whole config down.

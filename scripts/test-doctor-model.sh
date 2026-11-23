@@ -14,7 +14,10 @@ LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 node test/doctor-model-test.js
 echo "=== Running omarchy-doctor Model Unit Tests (LANG=C fallback) ==="
 LANG=C LC_ALL=C node test/doctor-model-test.js
 
-echo "=== Running omarchy-doctor Model Unit Tests (LANG=pt_BR.UTF-8 localized) ==="
+echo "=== Running omarchy-doctor Model Unit Tests (LANG=pt_BR ignored, stays English) ==="
 LANG=pt_BR.UTF-8 LC_ALL=pt_BR.UTF-8 node test/doctor-model-test.js
+
+echo "=== Running omarchy-doctor Model Unit Tests (ORBITAL_LANG=pt localized) ==="
+ORBITAL_LANG=pt node test/doctor-model-test.js
 
 echo "=== omarchy-doctor Model Unit Tests Complete ==="

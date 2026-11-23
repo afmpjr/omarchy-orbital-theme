@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "orbital.power",
+  "name": "Orbital Power",
+  "version": "1.0.0",
+  "author": "afmpjr",
+  "description": "Battery status widget shown on the bar only while discharging on battery",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "PowerWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Power",
+    "description": "Battery, power profile, and system stats (on battery only)",
+    "category": "System",
+    "allowMultiple": false,
+    "defaults": {
+      "showOnlyOnBattery": true
+    }
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.power"
+  },
+  "license": "MIT"
+}

@@ -16,7 +16,11 @@ A dark, glassy Omarchy theme inspired by Earth seen from orbit: floating taskbar
 | [`orbital.dock`](plugins/orbital.dock/) | Floating dock bar widget with pinned and active apps |
 | [`orbital.floating-bar`](plugins/orbital.floating-bar/) | Floating bar with rounded corners and edge gaps (default bar) |
 | [`orbital.bar`](plugins/orbital.bar/) | Integrated alternative bar with dock, workspace pills, and system controls |
-| [`orbital.workspaces`](plugins/orbital.workspaces/) | Workspace indicators displaying running application icons |
+| [`orbital.workspaces`](plugins/orbital.workspaces/) | Workspace indicators displaying live window miniatures and snapshot-reconciled state |
+| [`orbital.tray`](plugins/orbital.tray/) | System tray with popup drawer, **Quick access** shortcuts, and Active/Idle sections |
+| [`orbital.indicators`](plugins/orbital.indicators/) | System state switches card (DND, Night light, Stay awake, Dictation, Screen recording, etc.) |
+| [`orbital.power`](plugins/orbital.power/) | Battery indicator shown on the bar only while discharging (lives in Quick access on AC) |
+| [`orbital.doctor`](plugins/orbital.doctor/) | Anomaly-only system health indicator, diagnostics flyout, and live Usage/process view |
 | [`orbital.clock`](plugins/orbital.clock/) | Clock with calendar popup, reminders, and live weather (`wttr.in`) |
 | [`orbital.appearance`](plugins/orbital.appearance/) | Dynamic color picker: recolor accent and glass tints (18 presets or custom hex) via UI or CLI |
 | [`orbital.account`](plugins/orbital.account/) | User profile card with quick settings, links, and power actions |
@@ -111,6 +115,56 @@ cd ~/.config/omarchy/themes/orbital && ./install.sh
 ```bash
 omarchy plugin list | grep orbital   # Check installed and enabled plugins
 hyprctl configerrors                 # Verify Hyprland configuration integrity
+```
+
+### Default Bar Layout & Quick Access
+
+Fresh Orbital installs configure `orbital.floating-bar` at the bottom edge with:
+
+- **Left:** `orbital.dock`
+- **Center:** `orbital.workspaces`
+- **Right:** `orbital.tray`, `orbital.indicators`, `omarchy.network`, `omarchy.audio`, `orbital.power`, `orbital.keyboard`, `orbital.divider`, `orbital.clock`, `orbital.doctor`, `orbital.notifications`
+
+`omarchy.bluetooth`, `io.github.twiking.omasettings`, `omaplug`, and `omarchy.elsewhen` are moved off the bar into the **`orbital.tray` Quick access** drawer (alongside `orbital.power` while on AC/charging and `orbital.doctor` while healthy). World-clock cities can be configured in `shell.json` under the `orbital.tray` entry's `quickAccessSettings`:
+
+```json
+{
+  "id": "orbital.tray",
+  "pinned": [],
+  "hidden": [],
+  "quickAccessSettings": {
+    "omarchy.elsewhen": {
+      "cities": []
+    }
+  }
+}
+```
+
+### Upgrades & Rollback
+
+- **Upgrades:** When a previous Orbital installation is detected, `./install.sh` defaults to keeping your current bar and widget layout untouched; switching to the new bar layout requires an explicit choice in the wizard (or `--full`).
+- **Switch bar back without uninstalling:** `omarchy bar reset` (or `omarchy bar use <previous-bar-id>`).
+- **Restore built-in tray/indicators/power:** `omarchy plugin disable orbital.tray orbital.indicators orbital.power` (each declares `clonedFrom` and restores the built-in id).
+- **Full rollback:** `./install.sh --uninstall` disables and removes all Orbital plugins, removes Hyprland hooks, and restores `shell.json` from the pre-install backup (`~/.config/omarchy/shell.json.bak-orbital-*`).
+
+### IPC Shortcuts
+
+```bash
+# Orbital Doctor (diagnostics panel and live resource usage view)
+omarchy-shell orbital.doctor open
+omarchy-shell orbital.doctor openUsage
+
+# Orbital Tray (drawer card and Quick access state)
+omarchy-shell omarchy.tray open
+omarchy-shell omarchy.tray close
+omarchy-shell omarchy.tray toggle
+omarchy-shell omarchy.tray quickAccess
+
+# Orbital Indicators (status card and refresh)
+omarchy-shell orbital.indicators open
+omarchy-shell orbital.indicators close
+omarchy-shell orbital.indicators toggle
+omarchy-shell orbital.indicators refresh
 ```
 
 ---

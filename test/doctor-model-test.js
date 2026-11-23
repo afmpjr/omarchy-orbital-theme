@@ -39,8 +39,8 @@ check("I18n module detects locale and strictly defaults to English on null, C, e
   assert.strictEqual(I18n.t("SYSTEM HEALTHY", null, "pt_BR"), "SISTEMA SAUDÁVEL");
 
   // Parameter formatting
-  assert.strictEqual(I18n.t("%d failed unit(s): %s", [1, "test.service"], "en"), "1 failed unit(s): test.service");
-  assert.strictEqual(I18n.t("%d failed unit(s): %s", [1, "test.service"], "pt"), "1 unit(s) em falha: test.service");
+  assert.strictEqual(I18n.t("%d service failed: %s", [1, "test.service"], "en"), "1 service failed: test.service");
+  assert.strictEqual(I18n.t("%d service failed: %s", [1, "test.service"], "pt"), "1 serviço com falha: test.service");
 
   // Relative clock keys
   assert.strictEqual(I18n.t("now", null, "en"), "now");
@@ -71,7 +71,7 @@ check("nominal healthy fixture parses cleanly and resolves to 'ok'", function() 
   assert.strictEqual(Model.tooltipFor(parsed.state, status, "C"), "omarchy-doctor: Healthy System");
   assert.strictEqual(Model.tooltipFor(parsed.state, status, "en_US"), "omarchy-doctor: Healthy System");
 
-  var color = Model.colorForStatus(status, { green: "#7BC29A" });
+  var color = Model.colorForStatus(status, { success: "#7BC29A" });
   assert.strictEqual(color, "#7BC29A");
 
   var badge = Model.badgeInfo(status);
@@ -84,15 +84,15 @@ check("nominal healthy fixture parses cleanly and resolves to 'ok'", function() 
   var sysSummary = Model.systemdStatusSummary(parsed.state.failed_units);
   assert.strictEqual(sysSummary.ok, true);
   assert.strictEqual(sysSummary.count, 0);
-  assert.strictEqual(sysSummary.text, isPt ? "Systemd: 0 units em falha (todas operando)" : "Systemd: 0 failed units (all operational)");
-  assert.strictEqual(Model.systemdStatusSummary(parsed.state.failed_units, "en").text, "Systemd: 0 failed units (all operational)");
-  assert.strictEqual(Model.systemdStatusSummary(parsed.state.failed_units, "pt").text, "Systemd: 0 units em falha (todas operando)");
+  assert.strictEqual(sysSummary.text, isPt ? "Serviços do sistema: todos funcionando" : "System services: all running");
+  assert.strictEqual(Model.systemdStatusSummary(parsed.state.failed_units, "en").text, "System services: all running");
+  assert.strictEqual(Model.systemdStatusSummary(parsed.state.failed_units, "pt").text, "Serviços do sistema: todos funcionando");
 
   var smartSummary = Model.smartStatusSummary(parsed.state.smart);
   assert.strictEqual(smartSummary.available, false);
-  assert.strictEqual(smartSummary.text, isPt ? "SMART: Requer root (autorização pendente)" : "SMART: Requires root (permission pending)");
-  assert.strictEqual(Model.smartStatusSummary(parsed.state.smart, "en").text, "SMART: Requires root (permission pending)");
-  assert.strictEqual(Model.smartStatusSummary(parsed.state.smart, "pt").text, "SMART: Requer root (autorização pendente)");
+  assert.strictEqual(smartSummary.text, isPt ? "Saúde do disco: requer permissão (pendente)" : "Disk health: needs permission (pending)");
+  assert.strictEqual(Model.smartStatusSummary(parsed.state.smart, "en").text, "Disk health: needs permission (pending)");
+  assert.strictEqual(Model.smartStatusSummary(parsed.state.smart, "pt").text, "Saúde do disco: requer permissão (pendente)");
 });
 
 // 2. Warning Scenario — High Disk Usage 84% (fixture-warn-disk.json)
@@ -110,10 +110,10 @@ check("warning disk usage 84% resolves to 'warning'", function() {
   assert.strictEqual(Model.tooltipFor(parsed.state, status, "en"), "omarchy-doctor: Attention (Disk at 84%)");
   assert.strictEqual(Model.tooltipFor(parsed.state, status, "pt"), "omarchy-doctor: Atenção (Disco em 84%)");
 
-  var color = Model.colorForStatus(status, { yellow: "#D9B66A" });
+  var color = Model.colorForStatus(status, { warning: "#D9B66A" });
   assert.strictEqual(color, "#D9B66A");
 
-  var dColor = Model.diskColor(parsed.state.metrics.disk.percent_used, { yellow: "#D9B66A", accent: "#39A9FF" });
+  var dColor = Model.diskColor(parsed.state.metrics.disk.percent_used, { warning: "#D9B66A", accent: "#39A9FF" });
   assert.strictEqual(dColor, "#D9B66A", "Disk color should be warning yellow");
 
   var badge = Model.badgeInfo(status);
@@ -133,9 +133,9 @@ check("critical dual threshold (disk 93% + failed unit) resolves to 'critical'",
   assert.strictEqual(status, "critical", "Should resolve to critical");
 
   var tooltip = Model.tooltipFor(parsed.state, status);
-  assert.strictEqual(tooltip, isPt ? "omarchy-doctor: CRÍTICO (1 unit(s) em falha)" : "omarchy-doctor: CRITICAL (1 failed unit(s))");
-  assert.strictEqual(Model.tooltipFor(parsed.state, status, "en"), "omarchy-doctor: CRITICAL (1 failed unit(s))");
-  assert.strictEqual(Model.tooltipFor(parsed.state, status, "pt"), "omarchy-doctor: CRÍTICO (1 unit(s) em falha)");
+  assert.strictEqual(tooltip, isPt ? "omarchy-doctor: CRÍTICO (1 serviço com falha)" : "omarchy-doctor: CRITICAL (1 failed service)");
+  assert.strictEqual(Model.tooltipFor(parsed.state, status, "en"), "omarchy-doctor: CRITICAL (1 failed service)");
+  assert.strictEqual(Model.tooltipFor(parsed.state, status, "pt"), "omarchy-doctor: CRÍTICO (1 serviço com falha)");
 
   var color = Model.colorForStatus(status, { dangerBase: "#E86A6A" });
   assert.strictEqual(color, "#E86A6A");
@@ -147,9 +147,9 @@ check("critical dual threshold (disk 93% + failed unit) resolves to 'critical'",
   assert.strictEqual(sysSummary.ok, false);
   assert.strictEqual(sysSummary.count, 1);
   assert.ok(sysSummary.text.indexOf("backup-sync.service") !== -1);
-  assert.strictEqual(sysSummary.text, isPt ? "1 unit(s) em falha: backup-sync.service" : "1 failed unit(s): backup-sync.service");
-  assert.strictEqual(Model.systemdStatusSummary(parsed.state.failed_units, "en").text, "1 failed unit(s): backup-sync.service");
-  assert.strictEqual(Model.systemdStatusSummary(parsed.state.failed_units, "pt").text, "1 unit(s) em falha: backup-sync.service");
+  assert.strictEqual(sysSummary.text, isPt ? "1 serviço com falha: backup-sync.service" : "1 service failed: backup-sync.service");
+  assert.strictEqual(Model.systemdStatusSummary(parsed.state.failed_units, "en").text, "1 service failed: backup-sync.service");
+  assert.strictEqual(Model.systemdStatusSummary(parsed.state.failed_units, "pt").text, "1 serviço com falha: backup-sync.service");
 
   var badge = Model.badgeInfo(status);
   assert.strictEqual(badge.text, isPt ? "CONDIÇÃO CRÍTICA" : "CRITICAL CONDITION");
@@ -247,9 +247,9 @@ check("correctly parses authorized SMART devices and detects hardware failures",
   assert.ok(summary.text.indexOf("/dev/nvme0n1 (PASSED, 34°C)") !== -1);
   assert.ok(summary.text.indexOf("/dev/sda (PASSED, 31°C)") !== -1);
   assert.strictEqual(Model.smartStatusSummary(parsed.state.smart, "en").text,
-    "Physical Disks: /dev/nvme0n1 (PASSED, 34°C) • /dev/sda (PASSED, 31°C)");
+    "Disks: /dev/nvme0n1 (PASSED, 34°C) • /dev/sda (PASSED, 31°C)");
   assert.strictEqual(Model.smartStatusSummary(parsed.state.smart, "pt").text,
-    "Discos Físicos: /dev/nvme0n1 (PASSED, 34°C) • /dev/sda (PASSED, 31°C)");
+    "Discos: /dev/nvme0n1 (PASSED, 34°C) • /dev/sda (PASSED, 31°C)");
 
   // Test failing device elevation to critical
   var failingState = JSON.parse(raw);
@@ -263,9 +263,9 @@ check("correctly parses authorized SMART devices and detects hardware failures",
   assert.strictEqual(failingSummary.ok, false);
   assert.ok(failingSummary.text.indexOf("sda") !== -1);
   assert.strictEqual(Model.smartStatusSummary(failingState.smart, "en").text,
-    "WARNING: Imminent physical failure on sda!");
+    "WARNING: disk sda may be about to fail!");
   assert.strictEqual(Model.smartStatusSummary(failingState.smart, "pt").text,
-    "ALERTA: Falha física iminente em sda!");
+    "ALERTA: o disco sda pode estar prestes a falhar!");
 });
 
 // 8b. Multi-disk SMART attribute warnings (sda OK + sdb CRC/Load_Cycle alerts)
@@ -313,27 +313,28 @@ check("lists all physical disks and flags SMART attribute warnings", function() 
   assert.ok(summaryEn.devices[1].line.indexOf("Load_Cycle_Count=260390") !== -1);
   assert.ok(summaryEn.text.indexOf("/dev/sda") !== -1);
   assert.ok(summaryEn.text.indexOf("/dev/sdb") !== -1);
-  assert.strictEqual(Model.smartStatusSummary(smartWithWarn, "pt").text.indexOf("Alerta SMART:"), 0);
+  assert.strictEqual(Model.smartStatusSummary(smartWithWarn, "pt").text.indexOf("Alerta de disco:"), 0);
 });
 
 // 9. PSI (Pressure Stall Information) Graded Color & Thresholds
 check("evaluates PSI values and returns proper graded colors", function() {
-  var tokens = { dark_fg: "#91A4BB", yellow: "#D9B66A", dangerBase: "#E86A6A" };
+  var tokens = { alpha: function() { return "#91A4BB"; }, text: "#F4F8FF", warning: "#D9B66A", dangerBase: "#E86A6A" };
+  var p = Model.palette(tokens);
 
   // Normal (< 15%)
-  assert.strictEqual(Model.psiColor(0.4, tokens), "#91A4BB");
-  assert.strictEqual(Model.psiColor(14.9, tokens), "#91A4BB");
+  assert.strictEqual(Model.psiColor(0.4, p, 25.0, 15.0), "#91A4BB");
+  assert.strictEqual(Model.psiColor(14.9, p, 25.0, 15.0), "#91A4BB");
 
   // Moderate (15% - 24.9%)
-  assert.strictEqual(Model.psiColor(15.0, tokens), "#D9B66A");
-  assert.strictEqual(Model.psiColor(24.5, tokens), "#D9B66A");
+  assert.strictEqual(Model.psiColor(15.0, p, 25.0, 15.0), "#D9B66A");
+  assert.strictEqual(Model.psiColor(24.5, p, 25.0, 15.0), "#D9B66A");
 
   // High / Critical (>= 25%)
-  assert.strictEqual(Model.psiColor(25.0, tokens), "#E86A6A");
-  assert.strictEqual(Model.psiColor(34.2, tokens), "#E86A6A");
+  assert.strictEqual(Model.psiColor(25.0, p, 25.0, 15.0), "#E86A6A");
+  assert.strictEqual(Model.psiColor(34.2, p, 25.0, 15.0), "#E86A6A");
 
   // Missing / NaN
-  assert.strictEqual(Model.psiColor(null, tokens), "#91A4BB");
+  assert.strictEqual(Model.psiColor(null, p, 25.0, 15.0), "#91A4BB");
 });
 
 // 10. Byte & Percentage Formatters

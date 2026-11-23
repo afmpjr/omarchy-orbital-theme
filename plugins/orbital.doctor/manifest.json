@@ -19,6 +19,7 @@
     "defaultSection": "right",
     "defaults": {
       "showBadge": true,
+      "showOnlyOnAnomaly": true,
       "panelWidth": 440
     }
   },

@@ -1,7 +1,10 @@
 # Notices
 
-- `orbital.clock` and `orbital.workspaces` are modified clones of the built-in `omarchy.clock` / `omarchy.workspaces`
-  (Omarchy, MIT).
+- `orbital.clock`, `orbital.workspaces`, `orbital.power`, and `orbital.indicators` are modified clones of the built-in
+  `omarchy.clock`, `omarchy.workspaces`, `omarchy.power`, and `omarchy.indicators` (Omarchy, MIT).
+- `orbital.tray` is a modified clone of the built-in `omarchy.tray` (MIT) and of the tray in
+  `charlieras262/floating-bar` (MIT, Copyright (c) 2026 Charlieras262; license kept in `plugins/orbital.tray/LICENSE`).
+- `orbital.indicators` keeps its MIT license text in `plugins/orbital.indicators/LICENSE`.
 - `orbital.dock` is adapted from `claudsondouglas/arc.dock` (MIT, Copyright (c) 2026 Claudson): its app grouping and window
   matching. The original license text is kept in `plugins/orbital.dock/LICENSE-arc.dock`, as MIT requires.
 - `orbital.floating-bar` is a fork of `charlieras262/floating-bar` (MIT, Copyright (c) 2026 Charlieras262; license kept in

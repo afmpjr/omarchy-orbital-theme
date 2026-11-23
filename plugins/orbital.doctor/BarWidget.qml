@@ -25,6 +25,7 @@ BarWidget {
   property var doctorState: ({})
   property bool stateValid: false
   property double lastModifiedMs: 0
+  property bool hasInitialRead: false
 
   // Time ticker to update staleness and relative timestamps every 5s
   property double nowTick: Date.now()
@@ -36,6 +37,8 @@ BarWidget {
   }
 
   readonly property string status: Model.resolveStatus(doctorState, stateValid, lastModifiedMs, nowTick)
+  readonly property bool showOnlyOnAnomaly: !(settings && settings.showOnlyOnAnomaly === false)
+  readonly property bool barVisible: Model.shouldShowBarWidget(status, showOnlyOnAnomaly, hasInitialRead)
 
   // Panel integration contract (aligned with Bar.findPanelWidget and KeyboardPanel)
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
@@ -88,11 +91,13 @@ BarWidget {
       root.stateValid = parsed.valid
       root.doctorState = parsed.valid && parsed.state ? parsed.state : ({})
       root.lastModifiedMs = Date.now()
+      root.hasInitialRead = true
     }
 
     onLoadFailed: {
       root.stateValid = false
       root.doctorState = ({})
+      root.hasInitialRead = true
     }
   }
 
@@ -105,8 +110,9 @@ BarWidget {
     onTriggered: stateFile.reload()
   }
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  visible: root.barVisible
+  implicitWidth: root.barVisible ? button.implicitWidth : 0
+  implicitHeight: root.barVisible ? button.implicitHeight : 0
 
   // IPC control verbs for scripting and shell actions
   IpcHandler {
@@ -118,9 +124,30 @@ BarWidget {
     function hide(): void { root.close() }
     function toggle(): void { root.togglePanel() }
     function reload(): void { stateFile.reload() }
+    function openUsage(): void {
+      root.open()
+      if (panelLoader.item) panelLoader.item.usageOpen = true
+    }
+    function usageExpand(key: string): void {
+      root.open()
+      if (panelLoader.item) panelLoader.item.expandUsageGroup(key)
+    }
+    function usageTerminate(targetId: string): void {
+      if (panelLoader.item) panelLoader.item.triggerUsageTerminate(targetId)
+    }
+    function usageCancelTerminate(): void {
+      if (panelLoader.item) panelLoader.item.cancelUsageTerminate()
+    }
+    function terminateDemo(): void {
+      root.open()
+      if (panelLoader.item) panelLoader.item.startTerminateDemo()
+    }
   }
 
   OrbitalUi.OrbitalTokens { id: tokens }
+
+  // Shared doctor palette (warning/success fallbacks live in DoctorModel.palette, decision D1)
+  readonly property var palette: Model.palette(tokens)
 
   WidgetButton {
     id: button
@@ -150,7 +177,7 @@ BarWidget {
       width: 8
       height: 8
       radius: 4
-      color: Model.colorForStatus(root.status, tokens)
+      color: Model.colorForStatus(root.status, root.palette)
       anchors.top: parent.top
       anchors.topMargin: Math.max(0, Math.round((parent.height - icon.size) / 2 - 2))
       anchors.right: parent.right

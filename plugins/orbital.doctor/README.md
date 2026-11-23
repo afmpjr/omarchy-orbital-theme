@@ -5,6 +5,8 @@
 - **Model:** `DoctorModel.js` (Pure logic, Qt-free, unit-tested under Node.js)
 - **Theme:** Orbital (Modern Sci-Fi OS)
 
+**Language:** English by default. Set `ORBITAL_LANG=pt` for Portuguese; `LANG`/`LC_*` are ignored. This applies to the helper shell scripts too (`systemd-inspector.sh`, `omarchy-doctor-view.sh`, `omarchy-agent-doctor.sh`, `sanitize-station.sh`): each keeps its messages in one block at the top.
+
 ---
 
 ## 1. Overview & Architecture
@@ -25,12 +27,23 @@ It integrates natively with the Orbital desktop shell (`omarchy-shell` / Quicksh
 
 ```
 plugins/orbital.doctor/
-├── manifest.json       # Plugin metadata and bar-widget declaration
-├── BarWidget.qml       # Compact bar indicator (32x38px, SVG icon, status dot)
-├── Panel.qml           # Expandable diagnostics flyout (KeyboardPanel, 440px wide)
-├── DoctorModel.js      # Pure data parser, PSI calculations, formatters
-└── README.md           # Technical documentation and integration guide
+├── manifest.json            # Plugin metadata and bar-widget declaration
+├── BarWidget.qml            # Compact bar indicator (32x38px, SVG icon, status dot)
+├── Panel.qml                # Expandable diagnostics flyout (KeyboardPanel, 440px wide)
+├── UsagePanel.qml           # Usage view: memory/CPU breakdown, process list & close actions
+├── UsageController.qml      # Usage snapshot & process termination controller
+├── DoctorModel.js           # Pure data parser, PSI/usage logic, terminate state machine
+├── I18n.js                  # en (default) / pt strings
+├── usage-snapshot.py        # One-shot /proc and /sys snapshot collector
+├── scripts/
+│   └── usage-terminate.py   # Validated SIGTERM/SIGKILL and user-service stop helper (UID + start_ticks + cgroup check)
+├── icons/                   # White-stroke SVGs for severity and footer glyphs (install with the plugin)
+└── README.md                # Technical documentation and integration guide
 ```
+
+**Icons.** The system symbolic icons (Adwaita) are filled `#2e3436`; `OrbitalIcon`'s colourisation keeps that luminance, so they render dark grey on the dark panel. The glyphs the panel needs are therefore shipped in `icons/` (white strokes, tinted by `tokens.warning` / `dangerBase` / `text`) and resolved through `DoctorIcon` in `Panel.qml`. The `icons/` directory must be copied together with the plugin files.
+
+**View actions.** Attention items can carry a neutral button that opens details without changing anything (`Model.VIEW_ACTIONS`): *Show failed services* runs `systemd-inspector.sh`; *Show biggest memory users* runs `Model.MEMORY_USERS_COMMAND` (`top -o %MEM`) in the Omarchy floating terminal. Set `ORBITAL_DOCTOR_MEMORY_CMD` to use another monitor (for example `btop`, which has no command-line sort flag).
 
 ---
 
@@ -72,7 +85,10 @@ The pure logic model `DoctorModel.js` is covered by automated unit tests validat
 
 ```bash
 # Execute unit tests
-bash scripts/test-doctor-model.sh
+bash scripts/test-doctor-model.sh   # also runs scripts/test-doctor-scripts.sh (sandboxed, stubs every host command)
+bash scripts/smoke-qml.sh           # QML compilation smoke check
+bash scripts/test-usage-qml.sh      # offscreen QML integration test
+bash scripts/test-usage-pointer-qml.sh # offscreen QML pointer/keyboard test
 ```
 
 ---
@@ -91,4 +107,11 @@ omarchy-shell shell hide orbital.doctor
 
 # Force state reload
 omarchy-shell shell run orbital.doctor reload
+
+# Open usage view and test process termination without mouse
+omarchy-shell shell run orbital.doctor openUsage
+omarchy-shell shell run orbital.doctor terminateDemo
+omarchy-shell shell run orbital.doctor usageExpand sleep
+omarchy-shell shell run orbital.doctor usageTerminate group:sleep
+omarchy-shell shell run orbital.doctor usageCancelTerminate
 ```
