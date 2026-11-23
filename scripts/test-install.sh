@@ -17,12 +17,33 @@ case "$1 $2" in
   "plugin enable")
     echo "$3" >> "$HOME/enabled.txt"
     SJ="$HOME/.config/omarchy/shell.json"
-    if [[ $4 == --section ]]; then   # the real CLI puts the widget in that section
-      jq --arg id "$3" --arg sec "$5" '.bar.layout[$sec] = ((.bar.layout[$sec] // []) + [{id: $id}])' "$SJ" > "$HOME/.sj.new" && mv "$HOME/.sj.new" "$SJ"
+    cloned_from="$(jq -r '.omarchy.clonedFrom // empty' "$HOME/.config/omarchy/plugins/$3/manifest.json" 2>/dev/null || true)"
+    if [[ -n $cloned_from ]] && jq -e --arg cf "$cloned_from" '[.bar.layout[]?[]?.id] | index($cf)' "$SJ" >/dev/null 2>&1; then
+      jq --arg id "$3" --arg cf "$cloned_from" '
+        (.bar.layout // {}) |= with_entries(.value |= map(if .id == $cf then .id = $id else . end))
+      ' "$SJ" > "$HOME/.sj.new" && mv "$HOME/.sj.new" "$SJ"
+    fi
+    if [[ $4 == --section ]]; then   # mirror PluginRegistry.qml: place or move into requested section
+      jq --arg id "$3" --arg sec "$5" '
+        ([.bar.layout[]?[]? | select(.id == $id)] | .[0] // {id: $id}) as $entry |
+        if ([.bar.layout[$sec][]?.id] | index($id)) != null then .
+        else
+          (.bar.layout // {}) |= with_entries(.value |= map(select(.id != $id))) |
+          .bar.layout[$sec] = ([$entry] + (.bar.layout[$sec] // []))
+        end
+      ' "$SJ" > "$HOME/.sj.new" && mv "$HOME/.sj.new" "$SJ"
     fi
     case "$3" in   # picking a bar is what the real CLI records in shell.json
       omarchy.bar|orbital.bar|orbital.floating-bar) jq --arg id "$3" '.bar.id = $id' "$SJ" > "$HOME/.sj.new" && mv "$HOME/.sj.new" "$SJ" ;;
     esac ;;
+  "plugin disable")
+    SJ="$HOME/.config/omarchy/shell.json"
+    cloned_from="$(jq -r '.omarchy.clonedFrom // empty' "$HOME/.config/omarchy/plugins/$3/manifest.json" 2>/dev/null || true)"
+    if [[ -n $cloned_from ]] && jq -e --arg id "$3" '[.bar.layout[]?[]?.id] | index($id)' "$SJ" >/dev/null 2>&1; then
+      jq --arg id "$3" --arg cf "$cloned_from" '
+        (.bar.layout // {}) |= with_entries(.value |= map(if .id == $id then .id = $cf else . end))
+      ' "$SJ" > "$HOME/.sj.new" && mv "$HOME/.sj.new" "$SJ"
+    fi ;;
   "bar move")   # move a widget to an index of a section, like the real CLI
     jq --arg id "$3" --arg sec "$5" --argjson idx "${7:-0}" '
         .bar.layout[$sec] as $s | ($s | map(.id) | index($id)) as $at
@@ -70,9 +91,10 @@ GC="$HOME/.config/ghostty/config"
 SJ="$HOME/.config/omarchy/shell.json"
 [[ $(jq -r .bar.id "$SJ") == orbital.floating-bar && $(jq -r .bar.floatGapScale "$SJ") == 0.5 && $(jq -r .bar.cornerRadius "$SJ") == 10 ]] || bad "bar config"
 [[ $(jq -c '[.bar.layout.left[].id, .bar.layout.center[].id]' "$SJ") == '["orbital.dock","orbital.workspaces"]' ]] || bad "layout left/center"
-[[ $(jq -r '.bar.layout.right[-1].id' "$SJ") == orbital.notifications && $(jq -r '.bar.layout.right[-2].id' "$SJ") == orbital.clock && $(jq -r '.bar.layout.right[-3].id' "$SJ") == orbital.divider ]] || bad "layout right (bell, clock, divider order)"
-jq -e '.bar.layout.right | map(.id) | index("omarchy.tray") == 0 and (index("omarchy.indicators") == 1)' "$SJ" >/dev/null || bad "tray/indicators order"
-[[ $(jq -r '.bar.layout.right[-2].formatAlt' "$SJ") == "d MMMM 'W'ww yyyy" ]] || bad "clock format"
+[[ $(jq -c '[.bar.layout.right[].id]' "$SJ") == '["orbital.tray","orbital.indicators","omarchy.network","omarchy.audio","orbital.power","orbital.keyboard","orbital.divider","orbital.clock","orbital.doctor","orbital.notifications"]' ]] || bad "layout right order: $(jq -c '[.bar.layout.right[].id]' "$SJ")"
+jq -e '.bar.layout.right[0].quickAccessSettings["omarchy.elsewhen"].cities | type == "array" and length == 0' "$SJ" >/dev/null || bad "tray quickAccessSettings neutral cities default"
+! jq -e '[.bar.layout[]?[]?.id] | any(. == "omarchy.bluetooth" or . == "io.github.twiking.omasettings" or . == "omaplug" or . == "omarchy.elsewhen" or . == "omarchy.tray" or . == "omarchy.indicators" or . == "omarchy.power")' "$SJ" >/dev/null || bad "Quick access or replaced builtin items leaked onto the bar"
+[[ $(jq -r '.bar.layout.right[-3].formatAlt' "$SJ") == "d MMMM 'W'ww yyyy" ]] || bad "clock format"
 ok "full: bar config + layout"
 [[ $(stat -c %a "$SJ") == 644 ]] || bad "shell.json permissions"; ok "shell.json keeps 644"
 [[ $(jq -c '[.bar.layout.right[].id | select(. == "orbital.notifications")] | length' "$SJ") == 1 ]] || bad "bell missing/duplicated"; ok "notification center installed and placed last"
@@ -91,7 +113,7 @@ jq -e '.theme == "Tokyo Night"' "$HOME/.local/state/omarchy/orbital-install.json
 "$REPO/install.sh" --full --no-restart >/dev/null
 [[ $(jq -c '.bar.layout.right | map(.id) | map(select(. == "orbital.clock")) | length' "$SJ") == 1 ]] || bad "full not idempotent"; ok "full is idempotent"
 [[ $(grep -c 'ctrl+enter=unbind' "$GC") == 1 ]] || bad "ghostty block duplicated"; ok "Ghostty fix idempotent"
-[[ $(jq -r '.bar.layout.right[-4].id' "$SJ") == orbital.keyboard ]] || bad "keyboard widget not in layout"; ok "keyboard widget placed before divider + clock + bell"
+[[ $(jq -r '.bar.layout.right[-5].id' "$SJ") == orbital.keyboard ]] || bad "keyboard widget not in layout"; ok "keyboard widget placed before divider + clock + doctor + bell"
 [[ ! -f $HOME/.config/hypr/orbital-keyboard.lua ]] || bad "keyboard file written with a single layout"; ok "single layout: no keyboard config forced"
 "$REPO/install.sh" --full --no-restart --keyboard-layouts br,us >/dev/null
 KB="$HOME/.config/hypr/orbital-keyboard.lua"
@@ -100,9 +122,9 @@ grep -q 'kb_layout = "br,us"' "$KB" && grep -q 'Shift_L", next_layout, { release
 [[ $(grep -c 'hypr.orbital-keyboard' "$HOME/.config/hypr/hyprland.lua") == 1 ]] || bad "keyboard hook twice"
 "$REPO/install.sh" --full --no-restart --keyboard-layouts br,us >/dev/null
 [[ $(grep -c 'hypr.orbital-keyboard' "$HOME/.config/hypr/hyprland.lua") == 1 ]] || bad "keyboard hook not idempotent"; ok "keyboard hook idempotent"
-for id in orbital.launcher orbital.dock orbital.account orbital.appearance orbital.worldclock orbital.crash orbital.ui orbital.clock orbital.workspaces orbital.divider orbital.floating-bar orbital.bar orbital.lockscreen orbital.settings; do
+for id in orbital.launcher orbital.dock orbital.account orbital.appearance orbital.worldclock orbital.crash orbital.ui orbital.clock orbital.workspaces orbital.divider orbital.floating-bar orbital.bar orbital.lockscreen orbital.settings orbital.run orbital.doctor orbital.notifications orbital.tray orbital.power orbital.indicators; do
   [[ -d $HOME/.config/omarchy/plugins/$id ]] || bad "plugin $id missing"
-done; ok "plugins installed (both bars present, only .bar.id is ever loaded)"
+done; ok "plugins installed (including tray, power, indicators, doctor, notifications)"
 # The schema is Omarchy's, not ours: ask the real CLI, so a manifest that this Omarchy would
 # reject cannot ship. orbital.ui is a shared library and deliberately has no manifest.
 if [[ -n $REAL_OMARCHY ]]; then
@@ -142,6 +164,11 @@ grep -q "hl.dsp.window.move" "$sw" || bad "orbital-workspace-swap lost its Hyprl
 wl="$REPO/plugins/orbital.account/orbital-widgets-lock"
 [[ -x $wl ]] || bad "orbital-widgets-lock missing or not executable"
 bash -n "$wl" || bad "orbital-widgets-lock does not parse"
+for py in "$REPO/plugins/orbital.doctor/usage-snapshot.py" "$REPO/plugins/orbital.doctor/scripts/usage-terminate.py"; do
+  [[ -x $py ]] || bad "$py missing or not executable"
+  python3 -m py_compile "$py" 2>/dev/null || bad "$py does not parse"
+done
+[[ -x $HOME/.config/omarchy/plugins/orbital.doctor/usage-snapshot.py && -x $HOME/.config/omarchy/plugins/orbital.doctor/scripts/usage-terminate.py ]] || bad "installed doctor python scripts lost +x"
 ok "plugin companion scripts ship executable and parse"
 # The theme ships its own icon set (plugins/orbital.ui/icons/): the scanner gives
 # it absolute priority, so a missing or malformed file silently changes what the
@@ -156,7 +183,7 @@ for name in emblem-system-symbolic preferences-desktop-appearance-symbolic prefe
 done; ok "theme icon set complete (10 names) and on the 24x24 contract"
 # Every bundled third-party fork must keep its upstream license text in the plugin folder, and be named in
 # docs/NOTICE.md. Adding a fork without attribution is the failure mode this guards.
-for id in orbital.dock orbital.floating-bar orbital.keyboard orbital.lockscreen; do
+for id in orbital.dock orbital.floating-bar orbital.keyboard orbital.lockscreen orbital.tray orbital.indicators; do
   ls "$REPO/plugins/$id"/LICENSE* >/dev/null 2>&1 || bad "$id is a bundled fork but ships no upstream LICENSE text"
   grep -q "$id" "$REPO/docs/NOTICE.md" || bad "$id is a bundled fork but is not attributed in docs/NOTICE.md"
 done; ok "every bundled fork keeps its upstream LICENSE and is attributed in NOTICE.md"
@@ -167,7 +194,7 @@ done; ok "no bundled plugin carries a nested .git directory"
 grep -q 'require("hypr.orbital")' "$HOME/.config/hypr/hyprland.lua" && [[ -f $HOME/.config/hypr/orbital.lua ]] || bad "hyprland hook"; ok "hyprland hook"
 "$REPO/install.sh" --no-restart >/dev/null
 [[ $(grep -c 'require("hypr.orbital")' "$HOME/.config/hypr/hyprland.lua") == 1 ]] || bad "hook not idempotent"; ok "idempotent hook"
-[[ $(jq -r '.bar.layout.right[-2].id' "$HOME/.config/omarchy/shell.json") == orbital.clock ]] || bad "--full layout was disturbed by widget placement"
+[[ $(jq -r '.bar.layout.right[-3].id' "$HOME/.config/omarchy/shell.json") == orbital.clock ]] || bad "--full layout was disturbed by widget placement"
 # The generated keyboard file can disappear (hand-deleted, or a dotfiles sync that drops it) while
 # its require stays: that is a hard Hyprland error. The installer must drop the dangling require.
 rm -f "$HOME/.config/hypr/orbital-keyboard.lua"
@@ -223,6 +250,7 @@ cp "$HOME/.config/omarchy/shell.json" "$T/dry-stock.json"
 printf 'require("default.hypr.omarchy")\n' > "$HOME/.config/hypr/hyprland.lua"
 dry_out="$("$REPO/install.sh" --full --dry-run 2>&1)" || bad "--dry-run exited non-zero"
 grep -q '\[dry-run\]' <<<"$dry_out" || bad "--dry-run printed no [dry-run] lines"
+grep -q 'plugins/orbital.tray' <<<"$dry_out" && grep -q 'plugins/orbital.power' <<<"$dry_out" && grep -q 'plugins/orbital.indicators' <<<"$dry_out" || bad "--dry-run missed new plugins"
 [[ ! -e $HOME/.config/omarchy/plugins/orbital.dock ]] || bad "--dry-run installed a plugin"
 [[ ! -e $HOME/.config/hypr/orbital.lua ]] || bad "--dry-run wrote the Hyprland part"
 [[ ! -e $HOME/.local/state/omarchy/orbital-accent-base ]] || bad "--dry-run created the accent baseline"
@@ -421,6 +449,7 @@ command -v script >/dev/null || bad "pseudo-terminal utility 'script' is require
 env -u ORBITAL_INSTALL_NO_WAIT script -qec "bash '$REPO/install.sh' --no-restart" /dev/null >"$HOME/wizard.log" 2>&1 \
   || { cat "$HOME/wizard.log"; bad "guided install with Gum defaults failed"; }
 [[ $(jq -r .bar.id "$HOME/.config/omarchy/shell.json") == orbital.floating-bar ]] || bad "wizard did not apply the default Orbital bar"
+[[ $(jq -c '[.bar.layout.right[].id]' "$HOME/.config/omarchy/shell.json") == '["orbital.tray","orbital.indicators","omarchy.network","omarchy.audio","orbital.power","orbital.keyboard","orbital.divider","orbital.clock","orbital.doctor","orbital.notifications"]' ]] || bad "wizard default did not apply the new right-hand bar layout"
 [[ ! -f $HOME/theme-set.txt ]] || bad "wizard's default activated the theme without consent"
 grep -q 'Installer.*complete\|Installation complete\|Installed' "$HOME/wizard.log" || bad "wizard install did not reach completion"
 export ORBITAL_INSTALL_NO_WAIT=1 HOME="$SAVED_HOME"
