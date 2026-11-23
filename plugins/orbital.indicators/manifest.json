@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "id": "orbital.indicators",
+  "name": "Orbital Indicators",
+  "version": "1.0.0",
+  "author": "afmpjr",
+  "description": "System state switches: the ones that are on stay in the bar, all of them are listed in a click-to-open popup",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Indicators.qml"
+  },
+  "barWidget": {
+    "displayName": "Indicators",
+    "description": "System state switches",
+    "category": "Status",
+    "allowMultiple": true,
+    "schema": [
+      {
+        "key": "items",
+        "type": "multiselect",
+        "label": "Indicators",
+        "description": "Choose which indicators this widget instance lists. Leave empty to list all indicators.",
+        "noSelectionText": "All indicators",
+        "placeholderText": "Search indicators...",
+        "emptyText": "No indicators",
+        "options": [
+          {
+            "value": "PasswordlessSudo",
+            "label": "Passwordless administrator access",
+            "description": "Warning while passwordless root access is enabled"
+          },
+          {
+            "value": "ScreenRecording",
+            "label": "Screen recording",
+            "description": "GPU screen recorder status"
+          },
+          {
+            "value": "Dictation",
+            "label": "Dictation",
+            "description": "Voice dictation status; click to start or stop"
+          },
+          {
+            "value": "RemoteSession",
+            "label": "Remote session",
+            "description": "Warning while someone is connected through gliff"
+          },
+          {
+            "value": "Reminder",
+            "label": "Reminder",
+            "description": "Queued reminder status"
+          },
+          {
+            "value": "NightLight",
+            "label": "Night light",
+            "description": "Blue-light filter"
+          },
+          {
+            "value": "Dnd",
+            "label": "Do not disturb",
+            "description": "Notification silencing"
+          },
+          {
+            "value": "StayAwake",
+            "label": "Stay awake",
+            "description": "Idle lock and screensaver override"
+          }
+        ]
+      },
+      {
+        "key": "maxRows",
+        "type": "integer",
+        "min": 1,
+        "max": 12,
+        "step": 1,
+        "label": "Rows before scrolling",
+        "description": "Kept for older layouts. The popup now sizes itself to its content and scrolls only when the screen is too short.",
+        "defaultValue": 8
+      }
+    ]
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.indicators"
+  },
+  "license": "MIT"
+}

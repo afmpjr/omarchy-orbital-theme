@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "orbital.tray",
+  "name": "Orbital Tray",
+  "version": "1.0.0",
+  "author": "afmpjr",
+  "description": "System tray with a click-to-open popup drawer for the icons that are not pinned to the bar",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Tray.qml"
+  },
+  "barWidget": {
+    "displayName": "System tray",
+    "description": "Status notifier items",
+    "category": "Status",
+    "allowMultiple": false
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.tray"
+  },
+  "license": "MIT"
+}
