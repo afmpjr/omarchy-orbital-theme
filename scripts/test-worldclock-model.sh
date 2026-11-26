@@ -30,7 +30,7 @@ for (const good of ["UTC", "Asia/Tokyo", "America/Argentina/Buenos_Aires", "Etc/
   assert.strictEqual(M.isValidZone(good), true, good);
 assert.deepStrictEqual(M.configuredCities({ cities: ["x; id", { tz: 5 }, null, "Asia/Tokyo"] }).map((c) => c.tz), ["Asia/Tokyo"]);
 assert.deepStrictEqual(M.configuredCities({ cities: "Asia/Tokyo" }), []);
-// This plugin's entry is found in a parsed shell.json or in its raw text; anything else is null.
+// The plugin entry is found in a parsed shell.json or in its raw text; anything else is null.
 const cfg = { version: 1, plugins: [{ id: "orbital.tray" }, entry] };
 assert.strictEqual(M.pluginEntryFromConfig(cfg, "orbital.worldclock"), entry);
 assert.strictEqual(M.pluginEntryFromConfig(cfg, "orbital.other"), null);
