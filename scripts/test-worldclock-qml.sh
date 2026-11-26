@@ -61,10 +61,10 @@ expect() { # <label> <got> <want>
 # 1. The scoped shell has no shellConfig: the cities must come from shell.json itself.
 cat > "$T/home/.config/omarchy/shell.json" <<'JSON'
 {"version":1,"plugins":[{"id":"orbital.tray"},{"id":"orbital.worldclock","cities":[
-  {"tz":"Europe/London","name":"London"},{"tz":"America/Sao_Paulo","name":"São Paulo"},
-  {"tz":"America/Cuiaba","name":"Cuiabá"},"Asia/Tokyo","Asia/Tokyo",{"tz":"bad zone; id"}]}]}
+  {"tz":"Europe/Paris","name":"Paris"},{"tz":"America/New_York","name":"New York"},
+  {"tz":"Australia/Sydney","name":"Sydney"},"Asia/Tokyo","Asia/Tokyo",{"tz":"bad zone; id"}]}]}
 JSON
-want='["London@Europe/London","São Paulo@America/Sao_Paulo","Cuiabá@America/Cuiaba","Tokyo@Asia/Tokyo"]'
+want='["Paris@Europe/Paris","New York@America/New_York","Sydney@Australia/Sydney","Tokyo@Asia/Tokyo"]'
 # A configured zone equal to the local one is the local row, not listed twice.
 want=$(node -e 'console.log(JSON.stringify(JSON.parse(process.argv[1]).filter((c) => !c.endsWith("@" + process.argv[2]))))' "$want" "$LOCAL_ZONE")
 expect "installed plugin: cities from shell.json after the local row" "$(names_after_local "$(run scoped)")" "$want"
@@ -80,7 +80,7 @@ echo '{ not json' > "$T/home/.config/omarchy/shell.json"
 expect "unreadable shell.json: local row only" "$(names_after_local "$(run scoped)")" '[]'
 
 # 4. A shell that does offer shellConfig wins over the file.
-echo '{"version":1,"plugins":[{"id":"orbital.worldclock","cities":["Europe/London"]}]}' > "$T/home/.config/omarchy/shell.json"
+echo '{"version":1,"plugins":[{"id":"orbital.worldclock","cities":["Europe/Paris"]}]}' > "$T/home/.config/omarchy/shell.json"
 want='["Tokyo@Asia/Tokyo"]'
 [[ $LOCAL_ZONE == Asia/Tokyo ]] && want='[]'
 expect "shell offering shellConfig: used instead of the file" "$(names_after_local "$(run hostconfig)")" "$want"

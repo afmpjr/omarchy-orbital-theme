@@ -15,13 +15,13 @@ assert.deepStrictEqual(list, [{ name: "Local", tz: "local", local: true }]);
 list = M.buildCities("Europe/Berlin", [], "Local");
 assert.strictEqual(list.length, 1); assert.strictEqual(list[0].name, "Berlin"); assert.strictEqual(list[0].local, true);
 // Configured cities: strings or { tz, name }, order kept, names derived or explicit.
-const entry = { id: "orbital.worldclock", cities: ["Asia/Tokyo", { tz: "America/New_York", name: "NYC" }, { tz: "America/Sao_Paulo" }] };
+const entry = { id: "orbital.worldclock", cities: ["Asia/Tokyo", { tz: "America/New_York", name: "NYC" }, { tz: "Australia/Sydney" }] };
 const extras = M.configuredCities(entry);
-assert.strictEqual(names(extras), "Tokyo,NYC,Sao Paulo");
+assert.strictEqual(names(extras), "Tokyo,NYC,Sydney");
 assert.ok(extras.every((c) => c.local === false));
-assert.strictEqual(names(M.buildCities("Europe/Berlin", extras, "Local")), "Berlin,Tokyo,NYC,Sao Paulo");
+assert.strictEqual(names(M.buildCities("Europe/Berlin", extras, "Local")), "Berlin,Tokyo,NYC,Sydney");
 // The local zone is not listed twice, and duplicates collapse.
-assert.strictEqual(names(M.buildCities("Asia/Tokyo", extras, "Local")), "Tokyo,NYC,Sao Paulo");
+assert.strictEqual(names(M.buildCities("Asia/Tokyo", extras, "Local")), "Tokyo,NYC,Sydney");
 assert.strictEqual(M.configuredCities({ cities: ["Asia/Tokyo", "Asia/Tokyo"] }).length, 1);
 // Zone names reach a shell command: anything not IANA-shaped is dropped.
 for (const bad of ["", "local", "a b", "Asia/Tokyo; rm -rf ~", "$(id)", "../etc", "A/B/C/D", 42, null, {}])
