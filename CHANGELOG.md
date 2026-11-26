@@ -4,6 +4,13 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Fixed the Doctor's "Compressed" line reading like extra memory use ("Compressed 10.9 GiB / 15.5 GiB (70.4%)" under Memory). That
+  number was the data held in compressed memory, shown as a share of the total RAM. The row is now "Compressed memory" with the RAM it
+  really occupies (for example "5.2 GiB of RAM") and, under it, "Holds 10.5 GiB of data from idle programs, squeezed to take less
+  room. Already counted in Memory above, not extra." No percentage, no shortened label. The numbers come from the existing
+  `usage-snapshot.py --zram` run (only while the Doctor is open). The usage panel and the Doctor now use the single term
+  "compressed memory" (Portuguese: "memória comprimida"). `scripts/test-i18n.sh` also checks the Doctor's strings now.
+
 - Removed: `orbital.bar` (superseded by `orbital.floating-bar`; it did not load on current shells). The plugin, its
   dedicated test (`scripts/test-bar-qml.sh`, `test/bar-harness/`) and its entry in the settings app and `orbital-setup` are gone;
   the installer no longer copies it. `orbital.floating-bar` is the only bar the theme ships.
