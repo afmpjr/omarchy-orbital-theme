@@ -4,6 +4,13 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Fixed `orbital.lockscreen` ignoring every setting stored in `shell.json` (design, avatar, unlock animation and clip, boot
+  options, ...) and, worse, erasing them on the next change: the service read `shell.shellConfig`, which the scoped shell object
+  an installed plugin receives does not have, so each setter rebuilt the plugin entry from nothing and the host replaced the
+  stored entry with just the one changed key. The service now reads `~/.config/omarchy/shell.json` itself (and watches it),
+  preferring the shell's `shellConfig` if one is offered, the same way `orbital.worldclock` does. Covered by the new headless QML
+  test `scripts/test-lockscreen-qml.sh` (real `quickshell`, real `PluginShellApi`, throw-away `HOME`, no Wayland session).
+
 - Fixed `orbital.worldclock` ignoring the cities in `shell.json`: an installed plugin receives a scoped shell object without
   `shellConfig`, so the list always showed only the local zone. The panel now reads `~/.config/omarchy/shell.json` itself (and
   watches it), preferring the shell's `shellConfig` if one is offered. Covered by the new headless QML test
