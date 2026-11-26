@@ -3,7 +3,7 @@
   "id": "orbital.doctor",
   "name": "Orbital Doctor",
   "version": "1.0.0",
-  "author": "Antonio Francisco / Time de Engenharia",
+  "author": "afmpjr",
   "description": "System health scanner and resident monitor widget for the Orbital theme",
   "kinds": [
     "bar-widget"
