@@ -4,6 +4,13 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- `install.sh --dry-run` no longer warns that the notification bell is missing: a dry run copies no plugins, so the warning was
+  always spurious there. The warning is unchanged for real installs that lack the bell.
+- `orbital.worldclock` no longer ships a fixed list of cities. The first row is the system time zone and extra cities come from
+  the plugin's `cities` entry in `shell.json` (none by default); invalid zone names are ignored. Covered by
+  `scripts/test-worldclock-model.sh`.
+- `scripts/test-gum-defaults.sh` is now executable in the git index, and the mode check in `scripts/test-install.sh` covers it.
+
 - Bundled [`orbital.tray`](plugins/orbital.tray/), [`orbital.power`](plugins/orbital.power/), and [`orbital.indicators`](plugins/orbital.indicators/):
   - `orbital.tray` replaces `omarchy.tray` (`clonedFrom`) with a popup drawer featuring **Quick access** (Bluetooth, Settings, Plugins, World clock, Power when on AC/charging, and Doctor when healthy), **Active**/**Idle** sections, a fixed legend, and full keyboard navigation.
   - `orbital.power` replaces `omarchy.power` (`clonedFrom`), staying hidden on AC/charging/desktops and appearing on the bar only while discharging on battery.

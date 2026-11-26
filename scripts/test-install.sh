@@ -222,6 +222,7 @@ if [[ -d $REPO/.git ]] && command -v git >/dev/null 2>&1; then
     scripts/systemd-inspector.sh \
     scripts/test-doctor-model.sh \
     scripts/test-gum-defaults.sh \
+    scripts/test-worldclock-model.sh \
     scripts/test-install.sh; do
     mode="$(git -C "$REPO" ls-files -s -- "$rel" | awk '{print $1}')"
     [[ $mode == 100755 ]] || bad "git index mode for $rel is '${mode:-untracked}', expected 100755"
