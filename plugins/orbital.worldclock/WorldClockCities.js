@@ -26,6 +26,24 @@ function displayName(zone) {
   return last.replace(/_/g, " ")
 }
 
+// This plugin's entry (`plugins[]` item with the given id) in a parsed shell.json, or null.
+function pluginEntryFromConfig(config, pluginId) {
+  var list = config && Array.isArray(config.plugins) ? config.plugins : []
+  for (var i = 0; i < list.length; i++) {
+    if (list[i] && String(list[i].id || "") === String(pluginId)) return list[i]
+  }
+  return null
+}
+
+// Same, from the raw text of shell.json; unreadable or non-JSON text gives null.
+function pluginEntryFromText(text, pluginId) {
+  try {
+    return pluginEntryFromConfig(JSON.parse(String(text || "")), pluginId)
+  } catch (e) {
+    return null
+  }
+}
+
 // A configured city is either a zone string or { tz, name? }. Invalid and
 // repeated zones are dropped; a missing name is derived from the zone.
 function configuredCities(pluginEntry) {
@@ -59,6 +77,8 @@ if (typeof module !== "undefined") {
     CONFIG_KEY: CONFIG_KEY,
     LOCAL_ZONE_KEY: LOCAL_ZONE_KEY,
     isValidZone: isValidZone,
+    pluginEntryFromConfig: pluginEntryFromConfig,
+    pluginEntryFromText: pluginEntryFromText,
     displayName: displayName,
     configuredCities: configuredCities,
     buildCities: buildCities

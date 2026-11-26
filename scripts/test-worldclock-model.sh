@@ -30,6 +30,13 @@ for (const good of ["UTC", "Asia/Tokyo", "America/Argentina/Buenos_Aires", "Etc/
   assert.strictEqual(M.isValidZone(good), true, good);
 assert.deepStrictEqual(M.configuredCities({ cities: ["x; id", { tz: 5 }, null, "Asia/Tokyo"] }).map((c) => c.tz), ["Asia/Tokyo"]);
 assert.deepStrictEqual(M.configuredCities({ cities: "Asia/Tokyo" }), []);
+// This plugin's entry is found in a parsed shell.json or in its raw text; anything else is null.
+const cfg = { version: 1, plugins: [{ id: "orbital.tray" }, entry] };
+assert.strictEqual(M.pluginEntryFromConfig(cfg, "orbital.worldclock"), entry);
+assert.strictEqual(M.pluginEntryFromConfig(cfg, "orbital.other"), null);
+for (const bad of [null, undefined, {}, { plugins: "x" }, { plugins: [null, 3, {}] }]) assert.strictEqual(M.pluginEntryFromConfig(bad, "orbital.worldclock"), null);
+assert.deepStrictEqual(M.pluginEntryFromText(JSON.stringify(cfg), "orbital.worldclock"), entry);
+for (const bad of ["", "{ nope", "null", "[]", undefined]) assert.strictEqual(M.pluginEntryFromText(bad, "orbital.worldclock"), null);
 console.log("ok   - world clock: local zone first, cities from shell.json, unsafe zones dropped");'
 # The theme must not carry anyone'"'"'s cities: the plugin source names no zone at all.
 if grep -nE '(Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)/[A-Za-z_]+' WorldClock.qml WorldClockCities.js manifest.json; then
