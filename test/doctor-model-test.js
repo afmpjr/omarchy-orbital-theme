@@ -401,4 +401,69 @@ check("recentActionIcon returns clean freedesktop SVG names without emojis", fun
   assert.ok(!/[\u{1F300}-\u{1F9FF}]/u.test(jIcon), "Icon must not contain emojis");
 });
 
+// 13. Compressed memory row: shows the RAM it really occupies, never a share of the total RAM
+check("compressed memory row is plain language, in RAM terms, and says it is already counted", function() {
+  var GIB = 1024 * 1024 * 1024;
+  var zram = { memUsedTotal: 5.2 * GIB, origDataSize: 10.5 * GIB };
+  var view = Model.compressedMemoryView(zram, "ok", "en");
+  assert.strictEqual(view.label, "Compressed memory");
+  assert.strictEqual(view.value, "5.2 GiB of RAM");
+  assert.strictEqual(view.note,
+    "Holds 10.5 GiB of data from idle programs, squeezed to take less room. Already counted in Memory above, not extra.");
+  // No percentage anywhere (a share of the 15.5 GiB total read as extra memory in use) ...
+  assert.ok(!/%/.test(view.label + view.value + view.note.replace(/%s/g, "")), "no percentage in the row");
+  // ... no bare "Compressed" label and no "Compressed <number>" headline
+  assert.ok(!/\bCompressed\b(?! memory)/.test(view.label + " " + view.value), "label is never the bare word Compressed");
+  assert.ok(!/Compressed\s+[0-9]/.test(view.label + " " + view.value), "no Compressed <number> headline");
+  assert.ok(/already counted/i.test(view.note), "mentions that it is already counted");
+  // The RAM cost leads: it is the first number, the data held is only in the note
+  assert.ok(view.value.indexOf("5.2") === 0 && view.value.indexOf("10.5") === -1);
+
+  var pt = Model.compressedMemoryView(zram, "ok", "pt");
+  assert.strictEqual(pt.label, "Memória comprimida");
+  assert.strictEqual(pt.value, "5.2 GiB de RAM");
+  assert.ok(/Já contada na Memória acima/.test(pt.note));
+});
+
+check("compressed memory row handles measuring, failed and not-in-use without a note", function() {
+  var measuring = Model.compressedMemoryView(null, "measuring", "en");
+  assert.strictEqual(measuring.value, "Measuring…");
+  assert.strictEqual(measuring.note, "");
+  assert.strictEqual(Model.compressedMemoryView(null, "failed", "en").value, "Not available");
+  var idle = Model.compressedMemoryView({ memUsedTotal: 0, origDataSize: 0 }, "ok", "en");
+  assert.strictEqual(idle.value, "Not in use");
+  assert.strictEqual(idle.note, "");
+  assert.strictEqual(Model.compressedMemoryView(null, "failed", "pt").value, "Indisponível");
+});
+
+check("the compressed-memory probe answer parses to RAM cost and data held, junk to null", function() {
+  var raw = JSON.stringify({ schema_version: 1, taken_at_ms: 1, cores: 4, memory: { total: 100, available: 50 },
+    zram: { mem_used_total: 500, orig_data_size: 1000 }, cpu: { busy_ticks: 1, total_ticks: 2 }, processes: [] });
+  var zram = Model.parseCompressedProbe(raw);
+  assert.strictEqual(zram.memUsedTotal, 500);
+  assert.strictEqual(zram.origDataSize, 1000);
+  assert.strictEqual(Model.parseCompressedProbe("not json"), null);
+  assert.strictEqual(Model.parseCompressedProbe(""), null);
+});
+
+check("every compressed-memory string has a Portuguese entry and the old wording is gone", function() {
+  var keys = ["Compressed memory", "%s of RAM", "Measuring…", "Not available", "Not in use",
+    "Holds %s of data from idle programs, squeezed to take less room. Already counted in Memory above, not extra."];
+  keys.forEach(function(k) {
+    assert.notStrictEqual(I18n.t(k, ["1.0 GiB"], "pt"), I18n.t(k, ["1.0 GiB"], "en"), "no Portuguese for: " + k);
+  });
+  var source = fs.readFileSync(path.join(__dirname, "..", "plugins", "orbital.doctor", "I18n.js"), "utf8");
+  ["\"Compressed\":", "holds %s of data\"", "Idle programs are squeezed to take less room"].forEach(function(old) {
+    assert.ok(source.indexOf(old) === -1, "stale dictionary entry: " + old);
+  });
+});
+
+check("the Doctor panel row uses the model view, not a percentage of total RAM", function() {
+  var panel = fs.readFileSync(path.join(__dirname, "..", "plugins", "orbital.doctor", "Panel.qml"), "utf8");
+  assert.ok(panel.indexOf("root.compressedView.value") !== -1, "row value comes from compressedMemoryView");
+  assert.ok(panel.indexOf("root.compressedView.note") !== -1, "row shows the already-counted note");
+  assert.ok(!/zramData|zPct|I18n\.t\("Compressed"\)/.test(panel), "old used / total (percent) row is gone");
+  assert.ok(panel.indexOf('"--zram"') !== -1, "row is fed by the light --zram collector run");
+});
+
 console.log("SUCCESS: All " + passed + " doctor model tests passed cleanly!");
