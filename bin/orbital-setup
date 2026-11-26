@@ -107,10 +107,9 @@ sec_accent() {
 }
 
 sec_bar() {
-  menu "Bar" "orbital.floating-bar (default)" "orbital.bar (alternative)" || return 0
+  menu "Bar" "orbital.floating-bar (default)" || return 0
   (( QUIT || BACK )) && return 0
-  if (( CHOICE == 0 )); then run_quiet omarchy bar use orbital.floating-bar && mark_dirty
-  else run_quiet omarchy bar use orbital.bar && mark_dirty; fi
+  run_quiet omarchy bar use orbital.floating-bar && mark_dirty
 }
 
 sec_bar_position() {

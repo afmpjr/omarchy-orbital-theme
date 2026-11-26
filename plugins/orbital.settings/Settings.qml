@@ -812,12 +812,6 @@ Item {
                   selected: root.pBar === "orbital.floating-bar"
                   onActivated: root.setPreference("bar", "orbital.floating-bar")
                 }
-                OptionRow {
-                  label: "orbital.bar"
-                  sub: "Full width, the alternative"
-                  selected: root.pBar === "orbital.bar"
-                  onActivated: root.setPreference("bar", "orbital.bar")
-                }
               }
             }
 

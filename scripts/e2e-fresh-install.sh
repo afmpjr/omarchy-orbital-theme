@@ -67,7 +67,7 @@ ok "theme applied: $THEME"
 LIST="$("$TB" ssh "$ENVSET; omarchy plugin list")"
 for id in orbital.launcher orbital.account orbital.appearance orbital.worldclock orbital.crash \
           orbital.dock orbital.workspaces orbital.keyboard orbital.clock orbital.divider \
-          orbital.floating-bar orbital.bar orbital.ui; do
+          orbital.floating-bar orbital.ui; do
   "$TB" ssh "$ENVSET; test -d ~/.config/omarchy/plugins/$id" || bad "plugin $id not installed"
 done
 ok "all 13 plugin folders installed"

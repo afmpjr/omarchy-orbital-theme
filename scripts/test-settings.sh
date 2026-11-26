@@ -36,7 +36,7 @@ ok() { echo "ok   - $1"; }
 printf 'require("default.hypr.omarchy")\n' > "$HYPR/hyprland.lua"
 change accent purple
 [[ $(cat "$HOME/accent.log") == purple ]]
-change bar orbital.bar
+change bar orbital.floating-bar
 change bar-position top
 change transparency true
 change divider true
@@ -75,7 +75,7 @@ change shortcuts default
 [[ ! -e "$HYPR/orbital-keys-windows.lua" ]]
 ok "shortcut profiles replace one another and default restores stock bindings"
 
-printf '{"version":1,"bar":{"id":"orbital.bar","position":"top","transparent":true,"layout":{"right":[]}}}\n' > "$HOME/.config/omarchy/shell.json"
+printf '{"version":1,"bar":{"id":"orbital.floating-bar","position":"top","transparent":true,"layout":{"right":[]}}}\n' > "$HOME/.config/omarchy/shell.json"
 change shortcuts mac
 state=$("$PLUGINS/orbital.settings/orbital-settings-state")
 [[ $(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["shortcutStyle"])' "$state") == mac ]]
