@@ -221,6 +221,7 @@ if [[ -d $REPO/.git ]] && command -v git >/dev/null 2>&1; then
     scripts/sanitize-station.sh \
     scripts/systemd-inspector.sh \
     scripts/test-doctor-model.sh \
+    scripts/test-gum-defaults.sh \
     scripts/test-install.sh; do
     mode="$(git -C "$REPO" ls-files -s -- "$rel" | awk '{print $1}')"
     [[ $mode == 100755 ]] || bad "git index mode for $rel is '${mode:-untracked}', expected 100755"
@@ -313,8 +314,19 @@ grep -q 'plugins/orbital.tray' <<<"$dry_out" && grep -q 'plugins/orbital.power' 
 [[ ! -e $HOME/.local/state/omarchy/orbital-accent-base ]] || bad "--dry-run created the accent baseline"
 ! grep -q 'hypr.orbital' "$HOME/.config/hypr/hyprland.lua" || bad "--dry-run edited hyprland.lua"
 cmp -s "$HOME/.config/omarchy/shell.json" "$T/dry-stock.json" || bad "--dry-run changed shell.json"
+! grep -q 'notification bell' <<<"$dry_out" || bad "--dry-run warned that the bell is missing although a real run installs it"
 export HOME="$SAVED_HOME"
 ok "--dry-run describes everything and writes nothing"
+
+# The missing-bell warning is real outside a dry run: a theme copy that ships no bell still says so.
+export HOME="$T/nobell"; rm -rf "$HOME"; mkdir -p "$HOME/.config/omarchy" "$HOME/.config/hypr"
+cp -r "$REPO" "$T/nobell-repo"; rm -rf "$T/nobell-repo/.git" "$T/nobell-repo/plugins/orbital.notifications"
+cp /usr/share/omarchy/config/omarchy/shell.json "$HOME/.config/omarchy/shell.json"
+printf 'require("default.hypr.omarchy")\n' > "$HOME/.config/hypr/hyprland.lua"
+nobell_out="$("$T/nobell-repo/install.sh" --full --no-restart 2>&1)" || { echo "$nobell_out"; bad "install without the bell plugin failed"; }
+grep -q 'the notification bell (orbital.notifications) is not installed' <<<"$nobell_out" || bad "a real install without the bell plugin did not warn"
+export HOME="$SAVED_HOME"
+ok "missing-bell warning kept outside --dry-run, absent inside it"
 
 # ---- all or nothing: a failed install must leave the system exactly as it was ----------------
 # The installer promises that nothing is applied unless everything worked. Force one step to fail
