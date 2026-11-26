@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import qs.Commons
 import qs.Ui
+import "../ShellActions.js" as ShellActions
 
 Item {
     id: root
@@ -86,7 +87,7 @@ Item {
             onTriggered: {
                 menuOpen = false
                 if (root.bar && root.bar.shell) {
-                    root.bar.shell.openMenu("settings")
+                    ShellActions.openMenu(root.bar.shell, "settings")
                 }
             }
         }

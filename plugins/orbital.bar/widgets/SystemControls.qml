@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import QtQuick
 import qs.Commons
 import qs.Ui
+import "../ShellActions.js" as ShellActions
 
 Item {
     id: root
@@ -22,7 +23,7 @@ Item {
             bar: root.bar
             onClicked: {
                 if (root.bar && root.bar.shell) {
-                    root.bar.shell.openPanel("audio")
+                    ShellActions.openPanel(root.bar.shell, "audio")
                 }
             }
             onWheel: {
@@ -38,7 +39,7 @@ Item {
             bar: root.bar
             onClicked: {
                 if (root.bar && root.bar.shell) {
-                    root.bar.shell.openPanel("network")
+                    ShellActions.openPanel(root.bar.shell, "network")
                 }
             }
         }
@@ -50,7 +51,7 @@ Item {
             bar: root.bar
             onClicked: {
                 if (root.bar && root.bar.shell) {
-                    root.bar.shell.openPanel("bluetooth")
+                    ShellActions.openPanel(root.bar.shell, "bluetooth")
                 }
             }
         }
@@ -62,7 +63,7 @@ Item {
             bar: root.bar
             onClicked: {
                 if (root.bar && root.bar.shell) {
-                    root.bar.shell.openMenu("power")
+                    ShellActions.openMenu(root.bar.shell, "power")
                 }
             }
         }

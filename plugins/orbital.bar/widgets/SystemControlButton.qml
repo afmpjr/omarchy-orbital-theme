@@ -13,6 +13,7 @@ Item {
     width: 36
     height: 36
     signal clicked()
+    signal wheel(var wheel)
 
     Rectangle {
         id: bg
@@ -29,7 +30,6 @@ Item {
             width: 18
             height: 18
             source: "image://theme/" + icon
-            color: Color.text
             fillMode: Image.PreserveAspectFit
         }
     }

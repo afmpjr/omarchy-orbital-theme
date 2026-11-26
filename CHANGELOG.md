@@ -4,6 +4,17 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Fixed `orbital.bar` calling `shell.registerBar`, `shell.openMenu` and `shell.openPanel`, which the scoped shell object an
+  installed plugin receives does not have (they are not on the full host shell either), so the avatar, clock and system-control
+  buttons threw "is not a function" and the avatar menu never opened. The bar now goes through `ShellActions.js`: settings and
+  power open with `summon` of `orbital.settings` / `omarchy.menu`, the audio, network, Bluetooth and calendar panels use
+  `toggle` of the matching bar-widget plugin (a quiet no-op, because this bar hosts no widgets), and `registerBar`,
+  `openMenu` and `openPanel` are still used when a full shell offers them. Also fixed on the way: the avatar menu's missing
+  `menuOpen` property and its use of an undefined `root.bar`, a missing `QtQuick.Controls` import in `DockItem`, the
+  nonexistent `Image.color` and a missing `wheel` signal on the system-control button. Other known `orbital.bar` defects are listed
+  in its README. Covered by the new headless QML test `scripts/test-bar-qml.sh` (real `quickshell`, real `PluginShellApi`,
+  throw-away `HOME`, no Wayland session).
+
 - Fixed `orbital.lockscreen` ignoring every setting stored in `shell.json` (design, avatar, unlock animation and clip, boot
   options, ...) and, worse, erasing them on the next change: the service read `shell.shellConfig`, which the scoped shell object
   an installed plugin receives does not have, so each setter rebuilt the plugin entry from nothing and the host replaced the
