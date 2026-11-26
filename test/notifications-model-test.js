@@ -38,10 +38,10 @@ check("normalize extracts screenshot image from execArgv safely without leaking 
     summary: "Screenshot saved to clipboard and file",
     body: "Edit with Super + Alt + ,",
     image: "",
-    execArgv: '["tensaku-edit", "/home/afmpjr/Pictures/screenshot-2026-11-07_15-28-40.png"]',
+    execArgv: '["tensaku-edit", "/home/user/Pictures/screenshot-2026-11-07_15-28-40.png"]',
     timestamp: 1794065321323
   })
-  assert.strictEqual(e.image, "/home/afmpjr/Pictures/screenshot-2026-11-07_15-28-40.png")
+  assert.strictEqual(e.image, "/home/user/Pictures/screenshot-2026-11-07_15-28-40.png")
   assert.strictEqual(e.execArgv, undefined, "execArgv must be dropped from canonical entry")
 })
 

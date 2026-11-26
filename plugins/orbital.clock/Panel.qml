@@ -92,15 +92,14 @@ Panel {
 
   // ---- Weather: real data, `wttr.in`'s bare IP-based lookup — not
   // `omarchy-weather-location`/`omarchy-weather-status`, which on this
-  // network resolve to a broken "53.347200" (the location script's own
-  // `${name%%,*}` truncation mangling wttr.in's coordinate-only IP
+  // network can resolve to a broken bare coordinate (the location script's
+  // own `${name%%,*}` truncation mangling wttr.in's coordinate-only IP
   // fallback into a useless number, a pre-existing bug in those packaged,
   // read-only scripts, not something this plugin can fix). The bare `j1`
-  // endpoint's own `nearest_area.region` still resolves correctly on this
-  // network (confirmed: "Dublin", matching the Europe/Dublin system
-  // timezone already established elsewhere in this project) — `region`
-  // over `areaName` because wttr.in's `areaName` is often a small
-  // neighbourhood ("Mountjoy") rather than the city name.
+  // endpoint's own `nearest_area.region` still resolves to a usable city
+  // name — `region` over `areaName` because wttr.in's `areaName` is often
+  // a small neighbourhood rather than the city name. The clock itself
+  // works with any IANA time zone.
   property string weatherCity: ""
   property string weatherTempC: ""
   property string weatherDesc: ""
