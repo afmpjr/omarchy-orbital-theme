@@ -196,39 +196,22 @@ for rel in \
   systemd-inspector.sh; do
   [[ -x $HOME/.config/omarchy/plugins/orbital.doctor/$rel ]] || bad "installed doctor script lost +x: $rel"
 done
-if [[ -d $REPO/.git ]] && command -v git >/dev/null 2>&1; then
-  for rel in \
-    install.sh \
-    bin/orbital-audio \
-    bin/orbital-setup \
-    plugins/orbital.account/orbital-avatar \
-    plugins/orbital.account/orbital-widgets-lock \
-    plugins/orbital.appearance/orbital-accent.py \
-    plugins/orbital.crash/orbital-crash-show \
-    plugins/orbital.crash/orbital-crash-watch \
-    plugins/orbital.doctor/usage-snapshot.py \
-    plugins/orbital.doctor/scripts/usage-terminate.py \
-    plugins/orbital.doctor/omarchy-agent-doctor.sh \
-    plugins/orbital.doctor/omarchy-doctor-view.sh \
-    plugins/orbital.doctor/sanitize-station.sh \
-    plugins/orbital.doctor/systemd-inspector.sh \
-    plugins/orbital.settings/orbital-settings-apply \
-    plugins/orbital.settings/orbital-settings-change \
-    plugins/orbital.settings/orbital-settings-state \
-    plugins/orbital.workspaces/orbital-workspace-swap \
-    scripts/omarchy-agent-doctor.sh \
-    scripts/omarchy-doctor-view.sh \
-    scripts/sanitize-station.sh \
-    scripts/systemd-inspector.sh \
-    scripts/test-doctor-model.sh \
-    scripts/test-gum-defaults.sh \
-    scripts/test-worldclock-model.sh \
-    scripts/test-install.sh; do
-    mode="$(git -C "$REPO" ls-files -s -- "$rel" | awk '{print $1}')"
-    [[ $mode == 100755 ]] || bad "git index mode for $rel is '${mode:-untracked}', expected 100755"
-  done
+# git index modes: generic rule in scripts/check-git-modes.sh (every #! script and every
+# script path pattern must be 100755), not a list that a new script can slip past.
+if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+  "$REPO/scripts/check-git-modes.sh" "$REPO" || bad "git index modes (see above)"
+  # Negative proof on a throwaway copy of the index: a shebang script (and a script path
+  # without one) dropped back to 100644 must make the check fail and name the file.
+  IDX_COPY="$T/index-copy"; cp "$(git -C "$REPO" rev-parse --git-path index)" "$IDX_COPY"
+  GIT_INDEX_FILE="$IDX_COPY" git -C "$REPO" update-index --chmod=-x -- scripts/security-check.sh bin/orbital-setup
+  if modes_out="$(GIT_INDEX_FILE="$IDX_COPY" "$REPO/scripts/check-git-modes.sh" "$REPO" 2>&1)"; then
+    bad "the mode check passed with scripts demoted to 100644"
+  fi
+  grep -q "scripts/security-check.sh" <<<"$modes_out" || bad "the mode check did not name scripts/security-check.sh"
+  grep -q "bin/orbital-setup" <<<"$modes_out" || bad "the mode check did not name bin/orbital-setup"
+  ok "git index mode check passes, and fails when a script is demoted to 100644"
 fi
-ok "plugin companion scripts ship executable (disk and git index) and parse"
+ok "plugin companion scripts ship executable (disk) and parse"
 # The theme ships its own icon set (plugins/orbital.ui/icons/): the scanner gives
 # it absolute priority, so a missing or malformed file silently changes what the
 # user sees. Every name the account panel and the dock fallback ask for must exist
@@ -300,7 +283,8 @@ cmp -s "$HOME/.config/omarchy/shell.json" "$HOME/.config/omarchy/shell.json.bak-
 [[ ! -e $HOME/.local/share/applications/orbital-settings.desktop ]] || bad "uninstall left the settings menu entry"; ok "uninstall removes the settings menu entry"
 [[ ! -d $HOME/.config/omarchy/plugins/orbital.notifications ]] || bad "uninstall left the notification bell"; ok "uninstall removes the notification bell"
 [[ ! -d $HOME/.config/omarchy/plugins/orbital.dock && ! -d $HOME/.config/omarchy/plugins/orbital.bar && ! -d $HOME/.config/omarchy/plugins/orbital.floating-bar && ! -f $HOME/.config/hypr/orbital.lua ]] || bad "uninstall"
-! grep -q 'hypr.orbital' "$HOME/.config/hypr/hyprland.lua" || bad "hook not removed"; ok "uninstall clean"# ---- --dry-run must describe the work without doing any of it ---------------------------------
+! grep -q 'hypr.orbital' "$HOME/.config/hypr/hyprland.lua" || bad "hook not removed"; ok "uninstall clean"
+# ---- --dry-run must describe the work without doing any of it ---------------------------------
 SAVED_HOME="$HOME"
 export HOME="$T/dry"; rm -rf "$HOME"; mkdir -p "$HOME/.config/omarchy/themes" "$HOME/.config/hypr" "$HOME/.config/omarchy"
 cp -r "$REPO" "$HOME/.config/omarchy/themes/orbital"; rm -rf "$HOME/.config/omarchy/themes/orbital/.git"
