@@ -49,7 +49,6 @@ var pt = {
   "Processor waits": "Esperas do processador",
   "Memory waits": "Esperas da memória",
   "Compressed memory": "Memória comprimida",
-  "Compressed": "Comprimida",
   "Not in use": "Não está em uso",
   "RECENT AUTOMATIC ACTIONS": "AÇÕES AUTOMÁTICAS RECENTES",
   "No auto-cleanup needed. Resources within parameters.": "Nenhuma limpeza automática necessária. Tudo dentro do normal.",
@@ -315,8 +314,10 @@ var pt = {
   "Electron app": "Aplicativo Electron",
 
   // Doctor: compressed-memory row and the always-available usage entry
-  "%s of RAM · holds %s of data": "%s de RAM · guarda %s de dados",
-  "Idle programs are squeezed to take less room, so more fit in RAM. Already counted in Memory.": "Programas parados são espremidos para ocupar menos espaço, assim cabem mais na RAM. Já contada na Memória.",
+  "%s of RAM": "%s de RAM",
+  "Holds %s of data from idle programs, squeezed to take less room. Already counted in Memory above, not extra.": "Guarda %s de dados de programas parados, espremidos para ocupar menos espaço. Já contada na Memória acima, não é extra.",
+  "Measuring…": "Medindo…",
+  "Not available": "Indisponível",
 
   // Relative clock
   "now": "agora",

@@ -45,6 +45,9 @@ Panel {
     } else {
       root.usageOpen = false
       root.usageExpandedKey = ""
+      if (compressedProc.running) compressedProc.running = false
+      root.compressedZram = null
+      root.compressedState = "measuring"
     }
   }
 
@@ -709,6 +712,49 @@ Panel {
     interval: 250
     repeat: false
     onTriggered: usageCtl.refreshNow()
+  }
+
+  // Compressed memory row data: the light "--zram" run of the usage collector (no process scan),
+  // only while the Doctor is open. Runs never overlap and a run past the timeout is dropped.
+  property var compressedZram: null
+  property string compressedState: "measuring"
+  readonly property var compressedView: Model.compressedMemoryView(compressedZram, compressedState)
+
+  Process {
+    id: compressedProc
+    command: []
+    stdout: StdioCollector { id: compressedCollector }
+    onExited: function(exitCode, exitStatus) {
+      compressedTimeout.stop()
+      if (!root.opened) return
+      var zram = exitCode === 0 ? Model.parseCompressedProbe(compressedCollector.text) : null
+      if (zram) {
+        root.compressedZram = zram
+        root.compressedState = "ok"
+      } else if (root.compressedZram === null) {
+        root.compressedState = "failed"
+      }
+    }
+  }
+
+  Timer {
+    id: compressedTimeout
+    interval: Model.USAGE_TIMEOUT_MS
+    onTriggered: if (compressedProc.running) compressedProc.running = false
+  }
+
+  Timer {
+    id: compressedTick
+    interval: Model.USAGE_REFRESH_MS
+    running: root.opened
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: {
+      if (compressedProc.running) return
+      compressedProc.command = ["bash", "-c", root.resolveDoctorScriptCmd("usage-snapshot.py", "--zram")]
+      compressedTimeout.restart()
+      compressedProc.running = true
+    }
   }
 
   UsageController {
@@ -1413,9 +1459,6 @@ Panel {
               readonly property real memPct: memData && typeof memData.percent_used === "number" ? memData.percent_used : 0
               readonly property string tier: Model.barTier(memPct, resourcesColumn.limits.memWarn, resourcesColumn.limits.memCrit)
 
-              readonly property var zramData: (root.doctorState && root.doctorState.metrics && root.doctorState.metrics.zram)
-                ? root.doctorState.metrics.zram : null
-
               Item {
                 width: parent.width
                 height: Math.max(ramLabel.implicitHeight, ramValue.implicitHeight)
@@ -1453,29 +1496,20 @@ Panel {
                 crit: resourcesColumn.limits.memCrit
               }
 
-              // zRAM row: same label-left / value-right layout as Main disk and Memory.
-              // The value is one unbroken line (percentage included); when space is short
-              // the label shrinks ("Compressed"), never the value.
+              // Compressed memory row: same label-left / value-right layout as Main disk and Memory.
+              // The value is the RAM the squeezed programs really occupy, never a share of total RAM
+              // (that would read as extra use); the note says it is already counted in Memory.
               Item {
                 id: zramRow
                 width: parent.width
                 height: Math.max(zramLabel.implicitHeight, zramValue.implicitHeight)
 
                 Text {
-                  id: zramFullProbe
-                  visible: false
-                  text: I18n.t("Compressed memory")
-                  font.family: tokens.fontFamily
-                  font.pixelSize: root.fsBody
-                }
-
-                Text {
                   id: zramLabel
                   anchors.left: parent.left
                   anchors.verticalCenter: parent.verticalCenter
-                  readonly property bool fitsFull: zramFullProbe.implicitWidth + zramValue.implicitWidth + root.sp2 <= zramRow.width
-                  width: Math.min(implicitWidth, Math.max(0, zramRow.width - zramValue.implicitWidth - root.sp2))
-                  text: fitsFull ? I18n.t("Compressed memory") : I18n.t("Compressed")
+                  width: Math.max(0, zramRow.width - zramValue.implicitWidth - root.sp2)
+                  text: root.compressedView.label
                   elide: Text.ElideRight
                   color: root.textSecondary
                   font.family: tokens.fontFamily
@@ -1486,20 +1520,25 @@ Panel {
                   id: zramValue
                   anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter
-                  text: {
-                    if (!ramColumn.zramData) return I18n.t("Not in use")
-                    var zUsed = Model.formatBytes(ramColumn.zramData.used || ramColumn.zramData.used_bytes)
-                    var zTot = Model.formatBytes(ramColumn.zramData.total || ramColumn.zramData.total_bytes)
-                    var zPct = Model.formatPercent(ramColumn.zramData.percent_used)
-                    return zUsed + " / " + zTot + " (" + zPct + ")"
-                  }
+                  text: root.compressedView.value
                   wrapMode: Text.NoWrap
                   color: root.textSecondary
                   font.family: "JetBrainsMono Nerd Font, monospace"
                   font.pixelSize: root.fsBody
                 }
 
-                HoverTip { tip: I18n.t("Idle programs are squeezed to take less room, so more fit in RAM. Already counted in Memory.") }
+                HoverTip { tip: root.compressedView.note }
+              }
+
+              Text {
+                width: parent.width
+                visible: root.compressedView.note !== ""
+                text: root.compressedView.note
+                wrapMode: Text.WordWrap
+                color: root.textSecondary
+                opacity: 0.8
+                font.family: tokens.fontFamily
+                font.pixelSize: root.fsLabel
               }
             }
 

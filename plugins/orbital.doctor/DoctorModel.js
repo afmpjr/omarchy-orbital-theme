@@ -1898,7 +1898,7 @@ function usageColumnMaxima(programs) {
   return { memory: mem, cpu: cpu };
 }
 
-// --- Compressed-memory wording (shared by the panel summary and the Doctor row) ---
+// --- Compressed-memory wording (shared by the usage panel and the Doctor row: one term, "compressed memory") ---
 
 /** The sentence under the legend, exactly as in the spec. */
 function usageCompressedSentence(summary, locale) {
@@ -1906,10 +1906,33 @@ function usageCompressedSentence(summary, locale) {
     [formatUsageGiB(summary.compressedBytes), formatUsageGiB(summary.compressedDataBytes)], locale);
 }
 
-/** Value of the Doctor's "Compressed memory" row: "5.4 GiB of RAM · holds 11.8 GiB of data". */
-function compressedRowValue(zram, locale) {
-  if (!zram || !isFinite(Number(zram.memUsedTotal)) || Number(zram.memUsedTotal) <= 0) return tr("Not in use", undefined, locale);
-  return tr("%s of RAM · holds %s of data", [formatUsageGiB(zram.memUsedTotal), formatUsageGiB(zram.origDataSize)], locale);
+/**
+ * What the Doctor's "Compressed memory" row shows. The headline is the RAM the squeezed programs
+ * really occupy (already inside "Memory"), never a share of the total RAM: that would read as
+ * extra memory in use. `zram` is snapshot.zram, or null while the first measurement is pending.
+ * @param {{memUsedTotal: number, origDataSize: number}|null} zram
+ * @param {"measuring"|"failed"|"ok"} state
+ * @returns {{label: string, value: string, note: string}}
+ */
+function compressedMemoryView(zram, state, locale) {
+  var label = tr("Compressed memory", undefined, locale);
+  if (state === "failed") return { label: label, value: tr("Not available", undefined, locale), note: "" };
+  if (!zram || state === "measuring") return { label: label, value: tr("Measuring…", undefined, locale), note: "" };
+  if (!isFinite(Number(zram.memUsedTotal)) || Number(zram.memUsedTotal) <= 0) {
+    return { label: label, value: tr("Not in use", undefined, locale), note: "" };
+  }
+  return {
+    label: label,
+    value: tr("%s of RAM", [formatUsageGiB(zram.memUsedTotal)], locale),
+    note: tr("Holds %s of data from idle programs, squeezed to take less room. Already counted in Memory above, not extra.",
+      [formatUsageGiB(zram.origDataSize)], locale)
+  };
+}
+
+/** Parses one `usage-snapshot.py --zram` answer into snapshot.zram, or null when it is unusable. */
+function parseCompressedProbe(rawText) {
+  var parsed = parseUsageSnapshot(rawText);
+  return parsed.ok ? parsed.snapshot.zram : null;
 }
 
 // --- View state (section 6) ---
@@ -3307,7 +3330,8 @@ if (typeof module !== "undefined" && module.exports) {
     usageBarPercent: usageBarPercent,
     usageColumnMaxima: usageColumnMaxima,
     usageCompressedSentence: usageCompressedSentence,
-    compressedRowValue: compressedRowValue,
+    compressedMemoryView: compressedMemoryView,
+    parseCompressedProbe: parseCompressedProbe,
     usageViewState: usageViewState,
     usageAgeText: usageAgeText,
     usageFooterText: usageFooterText,
