@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import QtQuick
 import qs.Commons
 import qs.Ui
+import "../ShellActions.js" as ShellActions
 
 Item {
     id: root
@@ -39,7 +40,7 @@ Item {
         cursorShape: Qt.PointingHandCursor
         onClicked: {
             if (root.bar && root.bar.shell && showCalendar) {
-                root.bar.shell.openPanel("calendar")
+                ShellActions.openPanel(root.bar.shell, "calendar")
             }
         }
         onEntered: timeText.color = Color.accent

@@ -9,6 +9,7 @@ import qs.Ui
 // not see them unqualified: without this import the bar fails to load with
 // "DockItem is not a type" and the shell falls back to omarchy.bar.
 import "widgets/" as Widgets
+import "ShellActions.js" as ShellActions
 
 PanelWindow {
     id: root
@@ -76,6 +77,7 @@ PanelWindow {
                                 property var bar: root
                                 property string userName: Quickshell.env("USER") || "user"
                                 property string avatarPath: ""
+                                property bool menuOpen: false
 
                                 function getAvatarPath() {
                                     var home = Quickshell.env("HOME")
@@ -150,9 +152,8 @@ PanelWindow {
                                         icon.name: "preferences-system"
                                         onTriggered: {
                                             menuOpen = false
-                                            if (root.bar && root.bar.shell) {
-                                                root.bar.shell.openMenu("settings")
-                                            }
+                                            // root is the bar window here, and it carries the shell.
+                                            ShellActions.openMenu(root.shell, "settings")
                                         }
                                     }
 
@@ -282,7 +283,6 @@ PanelWindow {
                                         width: 18
                                         height: 18
                                         source: "image://theme/" + icon
-                                        color: Color.text
                                         fillMode: Image.PreserveAspectFit
                                     }
                                 }
@@ -322,7 +322,7 @@ PanelWindow {
 
     Component.onCompleted: {
         if (shell) {
-            shell.registerBar(root)
+            ShellActions.registerBar(shell, root)
         }
     }
 }
