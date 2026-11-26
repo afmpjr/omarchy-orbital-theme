@@ -7,8 +7,18 @@ One overlay with three tabs: **Clock** (other time zones), **Alarms** and **Time
 
 ## Cities
 
-Added by time-zone name (`Europe/Dublin`), so there is no city database to update and no network call. The list of added
-zones is kept by the plugin; the first entry is treated as the local reference.
+The first row is always your system time zone (the local reference). The theme ships no other city: none are listed until you
+add them.
+
+Added by time-zone name, so there is no city database to update and no network call. Add cities in the panel (for this
+session), or list them permanently on the plugin's entry in `~/.config/omarchy/shell.json`, either as plain zone names or
+with a display name:
+
+```json
+{ "id": "orbital.worldclock", "cities": ["Asia/Tokyo", { "tz": "America/New_York", "name": "New York" }] }
+```
+
+Names that are not valid IANA zone names are ignored.
 
 ## Tabs
 

@@ -533,7 +533,8 @@ LEGACY_NOTIF_ID="jankeesvw.notification-center"
 bell_present() { [[ -d $PLUGINS/$NOTIF_ID ]]; }
 doctor_present() { [[ -d $PLUGINS/$DOCTOR_ID ]]; }
 ensure_notification_bell() {
-  if bell_present; then return 0; fi
+  # A dry run copies no plugins, so the bell is always "missing" there even though a real run installs it.
+  if (( DRY )) || bell_present; then return 0; fi
   warn "the notification bell ($NOTIF_ID) is not installed; the bar is written without it"
 }
 # One-way, idempotent migration from the retired third-party bell. No-op when

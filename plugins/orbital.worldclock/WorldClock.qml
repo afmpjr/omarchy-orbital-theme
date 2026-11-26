@@ -5,11 +5,11 @@
 //   - World clock: real IANA timezones via `TZ=<zone> date`, refreshed on
 //     a real Timer — not a hand-rolled offset table (DST, half-hour
 //     zones, etc. are all real edge cases a raw UTC-offset calculation
-//     gets wrong). The local city (Dublin) isn't a mockup coincidence —
-//     confirmed via `timedatectl show --property=Timezone --value`
-//     before writing this file: this machine's real system timezone
-//     genuinely is Europe/Dublin. GMT offsets are computed from the
-//     same `date +%z` output, not hardcoded either.
+//     gets wrong). The first row is always the system's own zone (read
+//     with `date` and named from `timedatectl show --property=Timezone
+//     --value`); extra cities come from this plugin's entry in shell.json
+//     (see WorldClockCities.js), none by default. GMT offsets are
+//     computed from the same `date +%z` output, not hardcoded either.
 //   - Alarms: this system has no real alarm/scheduling daemon exposed to
 //     the shell — `omarchy reminder` (confirmed real via `omarchy
 //     commands`) is the one real "notify me later" mechanism that
@@ -39,6 +39,7 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 import "../orbital.ui" as OrbitalUi
+import "WorldClockCities.js" as Cities
 
 Item {
   id: root
@@ -87,12 +88,36 @@ Item {
 
   // ------------------------------------------------------------- clock
 
-  property var cities: [
-    { name: "Dublin", tz: "Europe/Dublin", local: true },
-    { name: "London", tz: "Europe/London", local: false },
-    { name: "São Paulo", tz: "America/Sao_Paulo", local: false },
-    { name: "Cuiabá", tz: "America/Cuiaba", local: false }
-  ]
+  // This plugin's own entry in shell.json (extra cities live there).
+  readonly property var pluginEntry: {
+    var cfg = shell ? shell.shellConfig : null
+    var list = cfg && Array.isArray(cfg.plugins) ? cfg.plugins : []
+    var pluginId = manifest && manifest.id ? String(manifest.id) : "orbital.worldclock"
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].id || "") === pluginId) return list[i]
+    }
+    return null
+  }
+
+  // The system's own IANA zone ("" until timedatectl answers).
+  property string localZoneName: ""
+
+  Process {
+    id: localZoneProc
+    command: ["timedatectl", "show", "--property=Timezone", "--value"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var zone = text.trim()
+        root.localZoneName = Cities.isValidZone(zone) ? zone : ""
+        root.refreshClocks()
+      }
+    }
+    Component.onCompleted: running = true
+  }
+
+  // Local zone first, then the cities from shell.json. Adding or removing a
+  // row in the panel replaces this binding for the rest of the session.
+  property var cities: Cities.buildCities(root.localZoneName, Cities.configuredCities(root.pluginEntry), tr("Local"))
 
   // Real add-city picker: the full system IANA timezone list (real
   // data — `timedatectl list-timezones`, ~600 real zones — not a
@@ -115,15 +140,12 @@ Item {
     Component.onCompleted: running = true
   }
 
-  function cityDisplayName(tz) {
-    var segments = String(tz || "").split("/")
-    var last = segments[segments.length - 1] || tz
-    return last.replace(/_/g, " ")
-  }
+  function cityDisplayName(tz) { return Cities.displayName(tz) }
 
   function existingTzSet() {
     var existing = {}
     for (var i = 0; i < root.cities.length; i++) existing[root.cities[i].tz] = true
+    if (root.localZoneName.length > 0) existing[root.localZoneName] = true
     return existing
   }
 
@@ -159,9 +181,9 @@ Item {
     root.cancelAddingCity()
   }
   property var cityTimes: ({})
-  readonly property string localTime: root.cityTimes["Europe/Dublin"] ? root.cityTimes["Europe/Dublin"].split("|")[0] : "--:--"
+  readonly property string localTime: root.cityTimes[Cities.LOCAL_ZONE_KEY] ? root.cityTimes[Cities.LOCAL_ZONE_KEY].split("|")[0] : "--:--"
   readonly property string localDate: {
-    var info = root.cityTimes["Europe/Dublin"]
+    var info = root.cityTimes[Cities.LOCAL_ZONE_KEY]
     return info ? info.split("|")[3] : ""
   }
 
@@ -172,14 +194,16 @@ Item {
 
   // Per city: HH:MM | short weekday, month day | GMT offset (from the
   // real %z, e.g. "+0100" -> "GMT+1") | full weekday, month day, year
-  // (for the header, computed off the local/Dublin entry only).
+  // (for the header, computed off the local entry only).
   Process {
     id: clockProc
     command: {
       var parts = []
       for (var i = 0; i < root.cities.length; i++) {
         var c = root.cities[i]
-        parts.push('echo "' + c.tz + '=$(TZ=' + c.tz + ' date "+%H:%M|%a, %b %-d|%z|%A, %B %-d, %Y")"')
+        // The local row runs plain `date`, so it follows the system zone.
+        var zoneEnv = c.local ? "" : "TZ=" + c.tz + " "
+        parts.push('echo "' + c.tz + '=$(' + zoneEnv + 'date "+%H:%M|%a, %b %-d|%z|%A, %B %-d, %Y")"')
       }
       return ["bash", "-c", parts.join('; ')]
     }
