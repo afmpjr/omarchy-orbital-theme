@@ -89,15 +89,30 @@ Item {
   // ------------------------------------------------------------- clock
 
   // This plugin's own entry in shell.json (extra cities live there).
-  readonly property var pluginEntry: {
-    var cfg = shell ? shell.shellConfig : null
-    var list = cfg && Array.isArray(cfg.plugins) ? cfg.plugins : []
-    var pluginId = manifest && manifest.id ? String(manifest.id) : "orbital.worldclock"
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && String(list[i].id || "") === pluginId) return list[i]
-    }
-    return null
+  //
+  // An installed plugin gets a scoped shell API (PluginShellApi) that has no
+  // `shellConfig`, so the host's parsed config is only used when a shell does
+  // offer it. Otherwise the file itself is read, at the same path the host
+  // loads and writes, and watched so edits show up on the next refresh.
+  readonly property string pluginId: manifest && manifest.id ? String(manifest.id) : "orbital.worldclock"
+  property string shellConfigPath: Quickshell.env("HOME") + "/.config/omarchy/shell.json"
+  property var fileEntry: null
+  readonly property var pluginEntry: shell && shell.shellConfig
+    ? Cities.pluginEntryFromConfig(shell.shellConfig, root.pluginId)
+    : root.fileEntry
+
+  FileView {
+    id: shellConfigFile
+    path: root.shellConfigPath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.fileEntry = Cities.pluginEntryFromText(text(), root.pluginId)
+    onLoadFailed: root.fileEntry = null
+    onFileChanged: reload()
   }
+
+  // The row list is rebuilt from a new config; draw the clocks for it.
+  onPluginEntryChanged: Qt.callLater(root.refreshClocks)
 
   // The system's own IANA zone ("" until timedatectl answers).
   property string localZoneName: ""

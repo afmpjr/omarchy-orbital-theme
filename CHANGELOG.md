@@ -4,6 +4,12 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Fixed `orbital.worldclock` ignoring the cities in `shell.json`: an installed plugin receives a scoped shell object without
+  `shellConfig`, so the list always showed only the local zone. The panel now reads `~/.config/omarchy/shell.json` itself (and
+  watches it), preferring the shell's `shellConfig` if one is offered. Covered by the new headless QML test
+  `scripts/test-worldclock-qml.sh` (real `quickshell`, real `PluginShellApi`) and by extra cases in
+  `scripts/test-worldclock-model.sh`.
+
 - `install.sh --dry-run` no longer warns that the notification bell is missing: a dry run copies no plugins, so the warning was
   always spurious there. The warning is unchanged for real installs that lack the bell.
 - `orbital.worldclock` no longer ships a fixed list of cities. The first row is the system time zone and extra cities come from
