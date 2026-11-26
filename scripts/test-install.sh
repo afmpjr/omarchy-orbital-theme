@@ -122,9 +122,11 @@ grep -q 'kb_layout = "br,us"' "$KB" && grep -q 'Shift_L", next_layout, { release
 [[ $(grep -c 'hypr.orbital-keyboard' "$HOME/.config/hypr/hyprland.lua") == 1 ]] || bad "keyboard hook twice"
 "$REPO/install.sh" --full --no-restart --keyboard-layouts br,us >/dev/null
 [[ $(grep -c 'hypr.orbital-keyboard' "$HOME/.config/hypr/hyprland.lua") == 1 ]] || bad "keyboard hook not idempotent"; ok "keyboard hook idempotent"
-for id in orbital.launcher orbital.dock orbital.account orbital.appearance orbital.worldclock orbital.crash orbital.ui orbital.clock orbital.workspaces orbital.divider orbital.floating-bar orbital.bar orbital.lockscreen orbital.settings orbital.run orbital.doctor orbital.notifications orbital.tray orbital.power orbital.indicators; do
+for id in orbital.launcher orbital.dock orbital.account orbital.appearance orbital.worldclock orbital.crash orbital.ui orbital.clock orbital.workspaces orbital.divider orbital.floating-bar orbital.lockscreen orbital.settings orbital.run orbital.doctor orbital.notifications orbital.tray orbital.power orbital.indicators; do
   [[ -d $HOME/.config/omarchy/plugins/$id ]] || bad "plugin $id missing"
 done; ok "plugins installed (including tray, power, indicators, doctor, notifications)"
+[[ ! -e $HOME/.config/omarchy/plugins/orbital.bar && ! -e $REPO/plugins/orbital.bar ]] || bad "the removed orbital.bar plugin was copied or still ships"
+ok "fresh install does not copy the removed orbital.bar"
 # The schema is Omarchy's, not ours: ask the real CLI, so a manifest that this Omarchy would
 # reject cannot ship. orbital.ui is a shared library and deliberately has no manifest.
 if [[ -n $REAL_OMARCHY ]]; then
@@ -155,8 +157,8 @@ for d in "$REPO"/plugins/*/; do
   done < <(jq -r '.entryPoints // {} | to_entries[].value' "$d/manifest.json")
 done; ok "every entryPoints target exists exactly once on disk"
 # Companion scripts a plugin shells out to must ship executable and parse: a dead
-# drop handler only fails on the user's screen (the orbital.bar DockItem outage
-# taught us that). orbital-workspace-swap is invoked by path from Workspaces.qml.
+# drop handler only fails on the user's screen (a plugin that shipped with a missing
+# helper taught us that). orbital-workspace-swap is invoked by path from Workspaces.qml.
 sw="$REPO/plugins/orbital.workspaces/orbital-workspace-swap"
 [[ -x $sw ]] || bad "orbital-workspace-swap missing or not executable"
 python3 -m py_compile "$sw" 2>/dev/null || bad "orbital-workspace-swap does not parse"
@@ -298,6 +300,8 @@ grep -q 'plugins/orbital.tray' <<<"$dry_out" && grep -q 'plugins/orbital.power' 
 [[ ! -e $HOME/.config/hypr/orbital.lua ]] || bad "--dry-run wrote the Hyprland part"
 [[ ! -e $HOME/.local/state/omarchy/orbital-accent-base ]] || bad "--dry-run created the accent baseline"
 ! grep -q 'hypr.orbital' "$HOME/.config/hypr/hyprland.lua" || bad "--dry-run edited hyprland.lua"
+! grep -qF 'orbital.bar' <<<"$dry_out" || bad "--dry-run still mentions the removed orbital.bar"
+ok "--dry-run has no orbital.bar reference"
 cmp -s "$HOME/.config/omarchy/shell.json" "$T/dry-stock.json" || bad "--dry-run changed shell.json"
 ! grep -q 'notification bell' <<<"$dry_out" || bad "--dry-run warned that the bell is missing although a real run installs it"
 export HOME="$SAVED_HOME"
@@ -550,5 +554,41 @@ cmp -s "$HOME/shell.before.json" "$HOME/.config/omarchy/shell.json" || bad "canc
 [[ ! -e $HOME/.local/state/omarchy/orbital-install.json ]] || bad "cancelled wizard left install state behind"
 export ORBITAL_INSTALL_NO_WAIT=1 HOME="$SAVED_HOME"
 ok "cancelling the wizard changes nothing"
+
+# orbital.bar was removed from the theme. An older install that still uses it must never be switched
+# silently: non-interactive keeps it and warns, --migrate-bar and the wizard can move it.
+legacy_home() {
+  export HOME="$T/$1"; rm -rf "$HOME"; mkdir -p "$HOME/.config/omarchy/plugins/orbital.bar" "$HOME/.config/hypr" "$HOME/.local/state/omarchy"
+  cp /usr/share/omarchy/config/omarchy/shell.json "$HOME/.config/omarchy/shell.json"
+  jq '.bar.id = "orbital.bar"' "$HOME/.config/omarchy/shell.json" > "$HOME/.sj" && mv "$HOME/.sj" "$HOME/.config/omarchy/shell.json"
+  printf '{"theme":"Tokyo Night","shell_backup":""}' > "$HOME/.local/state/omarchy/orbital-install.json"
+  printf 'require("default.hypr.omarchy")\n' > "$HOME/.config/hypr/hyprland.lua"
+  echo '{}' > "$HOME/.config/omarchy/plugins/orbital.bar/manifest.json"
+}
+legacy_home legacy-keep
+"$REPO/install.sh" --full --no-restart >"$HOME/out.log" 2>"$HOME/err.log" || { cat "$HOME/err.log"; bad "upgrade over orbital.bar failed"; }
+[[ $(jq -r .bar.id "$HOME/.config/omarchy/shell.json") == orbital.bar ]] || bad "non-interactive upgrade silently switched the removed orbital.bar"
+grep -q 'orbital.bar, which was removed from the Orbital theme' "$HOME/err.log" || bad "upgrade over orbital.bar did not warn"
+grep -q -- '--migrate-bar' "$HOME/err.log" || bad "the warning does not say how to migrate"
+ok "upgrade with bar.id=orbital.bar warns and keeps it (non-interactive)"
+"$REPO/install.sh" --uninstall >/dev/null || bad "uninstall failed with a leftover orbital.bar"
+[[ ! -e $HOME/.config/omarchy/plugins/orbital.bar ]] || bad "uninstall left the leftover orbital.bar"
+ok "uninstall removes a leftover orbital.bar without error"
+legacy_home legacy-migrate
+"$REPO/install.sh" --full --no-restart --migrate-bar >/dev/null 2>"$HOME/err.log" || { cat "$HOME/err.log"; bad "--migrate-bar install failed"; }
+[[ $(jq -r .bar.id "$HOME/.config/omarchy/shell.json") == orbital.floating-bar ]] || bad "--migrate-bar did not move to orbital.floating-bar"
+ok "--migrate-bar moves a leftover orbital.bar to orbital.floating-bar"
+legacy_home legacy-wizard-keep
+env -u ORBITAL_INSTALL_NO_WAIT script -qec "bash '$REPO/install.sh' --no-restart" /dev/null >"$HOME/wizard.log" 2>&1 \
+  || { cat "$HOME/wizard.log"; bad "wizard upgrade over orbital.bar failed"; }
+[[ $(jq -r .bar.id "$HOME/.config/omarchy/shell.json") == orbital.bar ]] || bad "wizard default switched the removed orbital.bar"
+grep -q 'removed from the Orbital theme' "$HOME/wizard.log" || bad "wizard did not say orbital.bar was removed"
+ok "wizard defaults to keeping orbital.bar"
+legacy_home legacy-wizard-migrate
+env -u ORBITAL_INSTALL_NO_WAIT ORBITAL_GUM_PICK='Migrate to orbital.floating-bar' script -qec "bash '$REPO/install.sh' --no-restart" /dev/null >"$HOME/wizard.log" 2>&1 \
+  || { cat "$HOME/wizard.log"; bad "wizard migration from orbital.bar failed"; }
+[[ $(jq -r .bar.id "$HOME/.config/omarchy/shell.json") == orbital.floating-bar ]] || bad "wizard migration did not move to orbital.floating-bar"
+ok "wizard can migrate orbital.bar to orbital.floating-bar"
+export ORBITAL_INSTALL_NO_WAIT=1 HOME="$SAVED_HOME"
 
 echo "ALL PASSED"
