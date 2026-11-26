@@ -4,16 +4,13 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
-- Fixed `orbital.bar` calling `shell.registerBar`, `shell.openMenu` and `shell.openPanel`, which the scoped shell object an
-  installed plugin receives does not have (they are not on the full host shell either), so the avatar, clock and system-control
-  buttons threw "is not a function" and the avatar menu never opened. The bar now goes through `ShellActions.js`: settings and
-  power open with `summon` of `orbital.settings` / `omarchy.menu`, the audio, network, Bluetooth and calendar panels use
-  `toggle` of the matching bar-widget plugin (a quiet no-op, because this bar hosts no widgets), and `registerBar`,
-  `openMenu` and `openPanel` are still used when a full shell offers them. Also fixed on the way: the avatar menu's missing
-  `menuOpen` property and its use of an undefined `root.bar`, a missing `QtQuick.Controls` import in `DockItem`, the
-  nonexistent `Image.color` and a missing `wheel` signal on the system-control button. Other known `orbital.bar` defects are listed
-  in its README. Covered by the new headless QML test `scripts/test-bar-qml.sh` (real `quickshell`, real `PluginShellApi`,
-  throw-away `HOME`, no Wayland session).
+- Removed: `orbital.bar` (superseded by `orbital.floating-bar`; it did not load on current shells). The plugin, its
+  dedicated test (`scripts/test-bar-qml.sh`, `test/bar-harness/`) and its entry in the settings app and `orbital-setup` are gone;
+  the installer no longer copies it. `orbital.floating-bar` is the only bar the theme ships.
+  Migration: if your `shell.json` still has `"bar": {"id": "orbital.bar"}`, the installer warns and keeps your bar (a copy of
+  the old plugin stays in `~/.config/omarchy/plugins/orbital.bar`). Move to the new bar with `./install.sh --migrate-bar` (or pick
+  "Migrate to orbital.floating-bar" in the guided installer), or by hand with `omarchy bar use orbital.floating-bar`.
+  `./install.sh --uninstall` removes a leftover `orbital.bar` together with the other Orbital plugins.
 
 - Fixed `orbital.lockscreen` ignoring every setting stored in `shell.json` (design, avatar, unlock animation and clip, boot
   options, ...) and, worse, erasing them on the next change: the service read `shell.shellConfig`, which the scoped shell object

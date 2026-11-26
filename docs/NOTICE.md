@@ -9,8 +9,6 @@
   matching. The original license text is kept in `plugins/orbital.dock/LICENSE-arc.dock`, as MIT requires.
 - `orbital.floating-bar` is a fork of `charlieras262/floating-bar` (MIT, Copyright (c) 2026 Charlieras262; license kept in
   `plugins/orbital.floating-bar/LICENSE`). The only change is the `floatGapScale` option in `Bar.qml`.
-- `orbital.bar` is original Orbital code and the alternative to `orbital.floating-bar`; only the bar named in `shell.json`'s
-  `.bar.id` is ever loaded, so having both installed is expected.
 - `orbital.lockscreen` is a fork of `SirJul1337/omarchy-lock-explorer` (MIT, Copyright (c) 2026 SirJul1337; license
   kept in `plugins/orbital.lockscreen/LICENSE`, as MIT requires). Upstream `v1.5.5` plus the Orbital changes: the
   plugin id and name are `orbital.*`, and the lock screen shows the real display name.

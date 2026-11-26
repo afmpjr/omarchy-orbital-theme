@@ -12,11 +12,12 @@
 #           (--refresh-theme overwrites the theme copy in themes/orbital, --theme-dir DIR keeps that copy elsewhere and links to it),
 #           (--windows-keys adds Windows-style shortcuts, opt-in and never part of --full; see hypr/orbital-keys-windows.lua),
 #           (--keep-bar keeps the bar you already use instead of switching to orbital.floating-bar),
+#           (--migrate-bar moves a leftover orbital.bar (removed from the theme) to orbital.floating-bar),
 #           4-finger touchpad swipe switches workspaces (--no-gestures skips it),
 #           frees Ctrl+Enter in Ghostty (--fix-terminal-shortcuts does only that), 8/12 window gaps, text size 10, keyboard layout widget + Alt+Shift and default dock pins. Your shell.json is backed up first.
 #
-# Both bar plugins are copied (orbital.floating-bar, the default, and orbital.bar, the self-contained
-# alternative), but only the one named in shell.json's .bar.id is ever loaded.
+# The theme ships one bar, orbital.floating-bar. The old orbital.bar plugin was removed; an install
+# that still uses it keeps it (with a warning) unless you migrate with --migrate-bar or in the wizard.
 #
 # Upgrades keep what you have. When a previous Orbital install is detected (the install state file,
 # the settings plugin, or the theme copy), the guided wizard defaults to keeping the current bar
@@ -54,14 +55,18 @@ CLONED_WIDGETS=(orbital.tray orbital.indicators orbital.power)
 DOCTOR_ID="orbital.doctor"
 # service+overlay, not a bar widget: bundled because it is part of the Orbital lock screen.
 LOCKSCREEN=(orbital.lockscreen)
-BAR_IDS=(orbital.floating-bar orbital.bar)
+BAR_IDS=(orbital.floating-bar)
+# Removed from the theme (superseded by orbital.floating-bar). Only ever met as a leftover of an
+# older install: warned about on upgrade, and removed by --uninstall.
+REMOVED_BAR_ID="orbital.bar"
+WIZARD_ASKED_BAR=0
 
-DRY=0 RESTART=1 BAR=0 UNINSTALL=0 FULL=0 APPLY_LAYOUT=0 KBLAYOUTS='' LAUNCHER_KEY=1 ALT_SHIFT=1 GESTURES=1 KEEP_BAR=0 WINDOWS_KEYS=0 REFRESH_THEME=0 THEME_TARGET='' TERM_FIX=0 ACTIVATE_THEME=0 DOCTOR=1
+DRY=0 RESTART=1 BAR=0 UNINSTALL=0 FULL=0 APPLY_LAYOUT=0 KBLAYOUTS='' LAUNCHER_KEY=1 ALT_SHIFT=1 GESTURES=1 KEEP_BAR=0 MIGRATE_BAR=0 WINDOWS_KEYS=0 REFRESH_THEME=0 THEME_TARGET='' TERM_FIX=0 ACTIVATE_THEME=0 DOCTOR=1
 while (( $# )); do
   a=$1; shift
   case $a in
     --dry-run) DRY=1 ;; --no-restart) RESTART=0 ;; --bar-widgets) BAR=1 ;; --full) FULL=1; BAR=1; APPLY_LAYOUT=1 ;;
-    --no-launcher-key) LAUNCHER_KEY=0 ;; --no-alt-shift) ALT_SHIFT=0 ;; --no-gestures) GESTURES=0 ;; --keep-bar) KEEP_BAR=1 ;; --windows-keys) WINDOWS_KEYS=1 ;; --refresh-theme) REFRESH_THEME=1 ;;
+    --no-launcher-key) LAUNCHER_KEY=0 ;; --no-alt-shift) ALT_SHIFT=0 ;; --no-gestures) GESTURES=0 ;; --keep-bar) KEEP_BAR=1 ;; --migrate-bar) MIGRATE_BAR=1 ;; --windows-keys) WINDOWS_KEYS=1 ;; --refresh-theme) REFRESH_THEME=1 ;;
     --doctor) DOCTOR=1 ;; --no-doctor) DOCTOR=0 ;;
     --theme-dir) THEME_TARGET="${1:?--theme-dir needs a folder}"; shift ;; --fix-terminal-shortcuts) TERM_FIX=1 ;;
     --keyboard-layouts) KBLAYOUTS="${1:?--keyboard-layouts needs a list, e.g. us,br}"; shift ;; --uninstall) UNINSTALL=1 ;;
@@ -105,6 +110,15 @@ guided_setup() {
   if ! command -v gum >/dev/null 2>&1; then
     echo "This guided installer needs gum (included with Omarchy)." >&2
     return 1
+  fi
+
+  if removed_bar_in_use && (( ! MIGRATE_BAR && ! KEEP_BAR )); then
+    choice="$(wizard_select "$(printf 'Your bar is %s, which was removed from the Orbital theme.\nIt is superseded by orbital.floating-bar.' "$REMOVED_BAR_ID")" \
+      'Keep my current bar for now' \
+      'Keep my current bar for now' 'Migrate to orbital.floating-bar')" && status=0 || status=$?
+    (( status == 0 )) || return 130
+    WIZARD_ASKED_BAR=1
+    if [[ $choice == 'Migrate to orbital.floating-bar' ]]; then MIGRATE_BAR=1; else KEEP_BAR=1; fi
   fi
 
   while (( step < 6 )); do
@@ -277,6 +291,26 @@ have_omarchy() { command -v omarchy >/dev/null 2>&1; }
 # current bar and widgets (see guided_setup); only an explicit choice applies Orbital's layout.
 orbital_detected() {
   [[ -f $STATE || -d $PLUGINS/orbital.settings || -d $THEME_DIR ]]
+}
+# orbital.bar was removed from the theme. An older install may still have it as the bar in use:
+# never switch that silently. The wizard asks; without a terminal the current bar is kept and the
+# user is told how to migrate.
+removed_bar_in_use() {
+  [[ -f $SJ ]] && [[ $(jq -r '.bar.id // ""' "$SJ" 2>/dev/null || true) == "$REMOVED_BAR_ID" ]]
+}
+handle_removed_bar() {
+  removed_bar_in_use || return 0
+  # In the wizard, picking Orbital's bar after keeping the old one is an explicit migration.
+  (( WIZARD_ASKED_BAR && ! KEEP_BAR )) && MIGRATE_BAR=1
+  if (( MIGRATE_BAR )); then
+    KEEP_BAR=0
+    echo "==> $REMOVED_BAR_ID was removed from the theme; migrating your bar to orbital.floating-bar."
+    return 0
+  fi
+  KEEP_BAR=1
+  echo "==> Warning: your bar is $REMOVED_BAR_ID, which was removed from the Orbital theme" \
+       "(superseded by orbital.floating-bar; it did not load on current shells)." >&2
+  echo "    Keeping your current bar. To move to orbital.floating-bar, run: ./install.sh --migrate-bar" >&2
 }
 problem() { PROBLEMS+=("$1"); echo "    ! $1" >&2; }
 warn() { WARNINGS+=("$1"); }
@@ -451,7 +485,7 @@ restore_shell_json() {
 
 uninstall() {
   say "Removing Orbital plugins, Hyprland hook and crash drop-in"
-  for id in "${OVERLAYS[@]}" "${LIBS[@]}" "${BAR_IDS[@]}" "${EXTRA_WIDGETS[@]}" "${WIDGETS[@]%%:*}" "${CLONED_WIDGETS[@]}" "${LOCKSCREEN[@]}" "$NOTIF_ID" "$DOCTOR_ID"; do
+  for id in "${OVERLAYS[@]}" "${LIBS[@]}" "${BAR_IDS[@]}" "$REMOVED_BAR_ID" "${EXTRA_WIDGETS[@]}" "${WIDGETS[@]%%:*}" "${CLONED_WIDGETS[@]}" "${LOCKSCREEN[@]}" "$NOTIF_ID" "$DOCTOR_ID"; do
     have_omarchy && run omarchy plugin disable "$id" 2>/dev/null || true
     run rm -rf "$PLUGINS/$id"
   done
@@ -1102,19 +1136,19 @@ apply_enable() {
   local cur; cur="$(jq -r '.bar.id // "omarchy.bar"' "$SJ" 2>/dev/null || echo omarchy.bar)"
   if (( KEEP_BAR )); then
     echo "    Bar: keeping your current one ($cur)."
-  elif [[ $cur != orbital.floating-bar && $cur != orbital.bar ]]; then
+  elif [[ $cur != orbital.floating-bar ]]; then
     enable_verified orbital.floating-bar || return 1
     echo "    (revert with: omarchy plugin enable $cur)"
   fi
-  # Only the bar in .bar.id is ever loaded: if the other one is still enabled, turn it off.
-  local want other
+  # Only the bar in .bar.id is ever loaded: a leftover of the removed orbital.bar that is no longer
+  # the bar in use is turned off (a kept orbital.bar is the bar in use, so it stays).
+  local want
   want="$(jq -r '.bar.id // ""' "$SJ" 2>/dev/null || true)"
-  if [[ $want == orbital.bar ]]; then other=orbital.floating-bar; else other=orbital.bar; fi
-  if (( ! KEEP_BAR )) && [[ $want != "$other" ]] && omarchy plugin list 2>/dev/null | grep -qE "^$other +enabled"; then
-    if ! omarchy plugin disable "$other" >/dev/null 2>&1; then
-      problem "could not disable the unused bar ($other)"; return 1
+  if (( ! KEEP_BAR )) && [[ $want != "$REMOVED_BAR_ID" ]] && omarchy plugin list 2>/dev/null | grep -qE "^$REMOVED_BAR_ID +enabled"; then
+    if ! omarchy plugin disable "$REMOVED_BAR_ID" >/dev/null 2>&1; then
+      problem "could not disable the unused bar ($REMOVED_BAR_ID)"; return 1
     fi
-    echo "    disabled the unused bar: $other"
+    echo "    disabled the removed bar: $REMOVED_BAR_ID"
   fi
   (( BAR )) || return 0
   if (( FULL || APPLY_LAYOUT )); then
@@ -1245,16 +1279,15 @@ verify_all() {
   for id in "${missing[@]}"; do problem "$id is installed but not enabled after the install"; done
 
   jq -e . "$SJ" >/dev/null 2>&1 || problem "$SJ is not valid JSON after the install"
-  local bar other; bar="$(jq -r '.bar.id // ""' "$SJ" 2>/dev/null || true)"
+  local bar; bar="$(jq -r '.bar.id // ""' "$SJ" 2>/dev/null || true)"
   case $bar in
-    orbital.floating-bar|orbital.bar) ;;
+    orbital.floating-bar) ;;
     *) (( KEEP_BAR )) || problem "the bar in use is '${bar:-none}', not an Orbital one" ;;
   esac
-  # Only the bar named in .bar.id is ever loaded, so exactly one of the two may be enabled.
-  if [[ $bar == orbital.bar ]]; then other=orbital.floating-bar; else other=orbital.bar; fi
   (( KEEP_BAR )) || grep -qE "^$bar +enabled" <<<"$list" || problem "the bar in use ($bar) is not enabled after the install"
-  if (( ! KEEP_BAR )) && grep -qE "^$other +enabled" <<<"$list"; then
-    problem "both bars are enabled at once ($bar and $other); the shell would load only one"
+  # Only the bar named in .bar.id is ever loaded, so a leftover of the removed orbital.bar must be off.
+  if (( ! KEEP_BAR )) && grep -qE "^$REMOVED_BAR_ID +enabled" <<<"$list"; then
+    problem "both bars are enabled at once ($bar and $REMOVED_BAR_ID); the shell would load only one"
   fi
   if (( BAR )); then
     local left right
@@ -1326,6 +1359,7 @@ if [[ -t 0 && -t 1 ]] && (( ! DRY && ! UNINSTALL )) && [[ ${ORBITAL_INSTALL_NO_W
   }
 fi
 
+(( UNINSTALL )) || handle_removed_bar
 choose_theme_dir
 if ! checks; then
   DONE=1   # nothing was touched; the exit handler must not try to roll back

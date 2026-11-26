@@ -15,7 +15,6 @@ A dark, glassy Omarchy theme inspired by Earth seen from orbit: floating taskbar
 | [`orbital.run`](plugins/orbital.run/) | Windows-style Run dialog (`Super+R`): launch apps, URLs, paths, or CLI commands with live completions and history |
 | [`orbital.dock`](plugins/orbital.dock/) | Floating dock bar widget with pinned and active apps |
 | [`orbital.floating-bar`](plugins/orbital.floating-bar/) | Floating bar with rounded corners and edge gaps (default bar) |
-| [`orbital.bar`](plugins/orbital.bar/) | Integrated alternative bar with dock, workspace pills, and system controls |
 | [`orbital.workspaces`](plugins/orbital.workspaces/) | Workspace indicators displaying live window miniatures and snapshot-reconciled state |
 | [`orbital.tray`](plugins/orbital.tray/) | System tray with popup drawer, **Quick access** shortcuts, and Active/Idle sections |
 | [`orbital.indicators`](plugins/orbital.indicators/) | System state switches card (DND, Night light, Stay awake, Dictation, Screen recording, etc.) |
@@ -57,6 +56,7 @@ omarchy theme set orbital
 | `--windows-keys` | Enables Windows-style keybindings (`Super+R` Run, `Super+V` clipboard, `Ctrl+Alt+Del` btop, etc.) |
 | `--bar-widgets` | Installs widgets into your existing bar without changing the bar design |
 | `--keep-bar` | Keeps your current bar instead of switching to `orbital.floating-bar` |
+| `--migrate-bar` | Moves a leftover `orbital.bar` (removed from the theme) to `orbital.floating-bar`; without it that bar is kept and the installer warns |
 | `--keyboard-layouts br,us` | Sets keyboard layouts for the tray widget and toggle |
 | `--dry-run` | Previews changes without touching any files |
 | `--uninstall` | Reverts all theme changes and restores original configurations |
