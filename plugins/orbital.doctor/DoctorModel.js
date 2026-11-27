@@ -1900,10 +1900,25 @@ function usageColumnMaxima(programs) {
 
 // --- Compressed-memory wording (shared by the usage panel and the Doctor row: one term, "compressed memory") ---
 
+/**
+ * Below this much RAM used by zram the Doctor row says "Not in use": a figure like "0.0 GiB" would
+ * only be noise (a nearly empty zram still holds a few dozen MiB after boot).
+ */
+var COMPRESSED_MEMORY_NEGLIGIBLE_BYTES = 64 * 1024 * 1024;
+
+/** "18.9 MiB" under 1 GiB (never a misleading "0.0 GiB"), one-decimal GiB from there up. */
+function formatCompressedAmount(bytes) {
+  var n = Number(bytes);
+  if (!isFinite(n) || n < 0) n = 0;
+  var mib = 1024 * 1024;
+  if (n < 1024 * mib) return (n / mib).toFixed(1) + " MiB";
+  return formatUsageGiB(n);
+}
+
 /** The sentence under the legend, exactly as in the spec. */
 function usageCompressedSentence(summary, locale) {
   return tr("Compressed memory: %s of RAM, holding %s of data (idle programs, squeezed). Already counted above, not extra.",
-    [formatUsageGiB(summary.compressedBytes), formatUsageGiB(summary.compressedDataBytes)], locale);
+    [formatCompressedAmount(summary.compressedBytes), formatCompressedAmount(summary.compressedDataBytes)], locale);
 }
 
 /**
@@ -1918,14 +1933,14 @@ function compressedMemoryView(zram, state, locale) {
   var label = tr("Compressed memory", undefined, locale);
   if (state === "failed") return { label: label, value: tr("Not available", undefined, locale), note: "" };
   if (!zram || state === "measuring") return { label: label, value: tr("Measuring…", undefined, locale), note: "" };
-  if (!isFinite(Number(zram.memUsedTotal)) || Number(zram.memUsedTotal) <= 0) {
+  if (!isFinite(Number(zram.memUsedTotal)) || Number(zram.memUsedTotal) < COMPRESSED_MEMORY_NEGLIGIBLE_BYTES) {
     return { label: label, value: tr("Not in use", undefined, locale), note: "" };
   }
   return {
     label: label,
-    value: tr("%s of RAM", [formatUsageGiB(zram.memUsedTotal)], locale),
+    value: tr("%s of RAM", [formatCompressedAmount(zram.memUsedTotal)], locale),
     note: tr("Holds %s of data from idle programs, squeezed to take less room. Already counted in Memory above, not extra.",
-      [formatUsageGiB(zram.origDataSize)], locale)
+      [formatCompressedAmount(zram.origDataSize)], locale)
   };
 }
 
@@ -3322,6 +3337,8 @@ if (typeof module !== "undefined" && module.exports) {
     usageTier: usageTier,
     formatUsageBytes: formatUsageBytes,
     formatUsageGiB: formatUsageGiB,
+    formatCompressedAmount: formatCompressedAmount,
+    COMPRESSED_MEMORY_NEGLIGIBLE_BYTES: COMPRESSED_MEMORY_NEGLIGIBLE_BYTES,
     formatUsageCpu: formatUsageCpu,
     usageProcessCountText: usageProcessCountText,
     usageCpuSummaryText: usageCpuSummaryText,
