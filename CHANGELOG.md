@@ -4,6 +4,9 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Fixed the Doctor's "Compressed memory" line showing "0.0 GiB of RAM" with its note when compressed memory is almost empty (for
+  example 18.9 MiB of RAM holding 75.5 MiB of data). Under 64 MiB of RAM it now says "Not in use" with no note, and any smaller figure
+  is shown in MiB ("65.0 MiB of RAM") instead of being rounded to 0.0 GiB. The usage panel sentence uses the same units.
 - Fixed the Doctor's "Compressed" line reading like extra memory use ("Compressed 10.9 GiB / 15.5 GiB (70.4%)" under Memory). That
   number was the data held in compressed memory, shown as a share of the total RAM. The row is now "Compressed memory" with the RAM it
   really occupies (for example "5.2 GiB of RAM") and, under it, "Holds 10.5 GiB of data from idle programs, squeezed to take less

@@ -436,6 +436,29 @@ check("compressed memory row handles measuring, failed and not-in-use without a 
   assert.strictEqual(Model.compressedMemoryView(null, "failed", "pt").value, "Indisponível");
 });
 
+check("compressed memory row: near-zero zram is 'Not in use', small values read in MiB, never 0.0 GiB", function() {
+  var MIB = 1024 * 1024;
+  var floor = Model.COMPRESSED_MEMORY_NEGLIGIBLE_BYTES;
+  assert.strictEqual(floor, 64 * MIB);
+  // Measured case: 75.5 MiB of data squeezed into 18.9 MiB of RAM
+  var tiny = Model.compressedMemoryView({ memUsedTotal: 18.9 * MIB, origDataSize: 75.5 * MIB }, "ok", "en");
+  assert.strictEqual(tiny.value, "Not in use");
+  assert.strictEqual(tiny.note, "");
+  assert.strictEqual(Model.compressedMemoryView({ memUsedTotal: floor - 1, origDataSize: 200 * MIB }, "ok", "en").value, "Not in use");
+  var ptIdle = Model.compressedMemoryView({ memUsedTotal: 18.9 * MIB, origDataSize: 75.5 * MIB }, "ok", "pt");
+  assert.strictEqual(ptIdle.value, "Não está em uso");
+  // Just above the floor: shown in MiB, never rounded to 0.0 GiB
+  var above = Model.compressedMemoryView({ memUsedTotal: 65 * MIB, origDataSize: 260 * MIB }, "ok", "en");
+  assert.strictEqual(above.value, "65.0 MiB of RAM");
+  assert.ok(/Holds 260\.0 MiB of data/.test(above.note));
+  assert.ok(!/0\.0 GiB/.test(above.value + above.note));
+  var abovePt = Model.compressedMemoryView({ memUsedTotal: 65 * MIB, origDataSize: 260 * MIB }, "ok", "pt");
+  assert.strictEqual(abovePt.value, "65.0 MiB de RAM");
+  // Normal case keeps GiB
+  var normal = Model.compressedMemoryView({ memUsedTotal: 5.2 * 1024 * MIB, origDataSize: 10.5 * 1024 * MIB }, "ok", "en");
+  assert.strictEqual(normal.value, "5.2 GiB of RAM");
+});
+
 check("the compressed-memory probe answer parses to RAM cost and data held, junk to null", function() {
   var raw = JSON.stringify({ schema_version: 1, taken_at_ms: 1, cores: 4, memory: { total: 100, available: 50 },
     zram: { mem_used_total: 500, orig_data_size: 1000 }, cpu: { busy_ticks: 1, total_ticks: 2 }, processes: [] });
