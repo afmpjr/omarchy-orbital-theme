@@ -4,6 +4,14 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Fix orbital.tray ignoring quickAccess, pinned and hidden when the shell passes native QML sequences (`V4Sequence` /
+  `QVariantList` proxies from `shell.json` `bar.layout` `Repeater` `modelData` and `property var`, where `Array.isArray()` returns
+  `false`). Added array-like normalisation helpers (`isArrayLike`, `toArray`, `asArray`, `clonePlainValue`) in `TrayModel.js` and
+  applied them across `TrayModel.js` and `Tray.qml` (also covering `command` arrays, `quickAccessSettings`, and `doctorState`
+  validation). The theme repository does not bundle tray unit tests under `test/`; the Node and headless QML regression suite for
+  this bridge (`test/quick-access.test.js` and `dev/run-quick-access-qml.sh`) lives in the upstream `orbital-tray` repository.
+- Documented the `orbital.tray` `quickAccess` configuration format (including third-party plugin items) in `README.md`.
+
 - Fixed the Doctor's "Compressed memory" line showing "0.0 GiB of RAM" with its note when compressed memory is almost empty (for
   example 18.9 MiB of RAM holding 75.5 MiB of data). Under 64 MiB of RAM it now says "Not in use" with no note, and any smaller figure
   is shown in MiB ("65.0 MiB of RAM") instead of being rounded to 0.0 GiB. The usage panel sentence uses the same units.

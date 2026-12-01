@@ -22,6 +22,7 @@ BarWidget {
   property var activeTrayItem: null
 
   IpcHandler {
+    id: trayIpc
     target: "omarchy.tray"
 
     function open(): void { if (!root.drawerOpen) root.toggleDrawer() }
@@ -57,13 +58,14 @@ BarWidget {
     }
   }
   property var activeTrayAnchor: null
+  readonly property var ipcHandler: trayIpc
   // The chevron button inside the bar; the drawer card anchors to it. Each
   // orientation's layout exposes its own (see horizontalTray / verticalTray).
   readonly property Item chevronItem: trayContent.item ? trayContent.item.chevron : null
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
-  readonly property var pinnedIds: settings.pinned instanceof Array ? settings.pinned : []
-  readonly property var hiddenIds: settings.hidden instanceof Array ? settings.hidden : []
+  readonly property var pinnedIds: TrayModel.asArray(settings ? settings.pinned : null)
+  readonly property var hiddenIds: TrayModel.asArray(settings ? settings.hidden : null)
   readonly property var pinnedItems: bucket("pinned")
   readonly property var allItems: bucket("all")
   // The drawer lists the active icons first (those that need attention carry a
@@ -102,7 +104,7 @@ BarWidget {
     onLoaded: {
       try {
         var parsed = JSON.parse(text())
-        root.doctorStateValid = !!(parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        root.doctorStateValid = !!(parsed && typeof parsed === "object" && !TrayModel.isArrayLike(parsed))
         root.doctorState = root.doctorStateValid ? parsed : ({})
       } catch (e) {
         root.doctorStateValid = false
@@ -441,7 +443,8 @@ BarWidget {
   function quickAccessWidgetSettings(widgetId) {
     var map = settings && settings.quickAccessSettings && typeof settings.quickAccessSettings === "object"
       ? settings.quickAccessSettings : null
-    return map && map[widgetId] && typeof map[widgetId] === "object" ? map[widgetId] : ({})
+    return map && map[widgetId] && typeof map[widgetId] === "object"
+      ? TrayModel.clonePlainValue(map[widgetId]) : ({})
   }
 
   function activateQuickAccessItem(qaItem) {
@@ -454,8 +457,9 @@ BarWidget {
       if (typeof hosted.toggle === "function") { hosted.toggle(); return }
       if (typeof hosted.togglePanel === "function") { hosted.togglePanel(); return }
     }
-    if (Array.isArray(qaItem.command) && qaItem.command.length > 0) {
-      Quickshell.execDetached(qaItem.command)
+    var cmd = TrayModel.toArray(qaItem.command)
+    if (cmd && cmd.length > 0) {
+      Quickshell.execDetached(cmd)
       return
     }
     if (qaItem.ipcTarget) {

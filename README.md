@@ -140,6 +140,58 @@ Fresh Orbital installs configure `orbital.floating-bar` at the bottom edge with:
 }
 ```
 
+#### Customising `quickAccess` (including third-party items)
+
+When `quickAccess` is omitted (or invalid), `orbital.tray` shows the built-in 6-item list (`"omarchy.bluetooth"`, `"io.github.twiking.omasettings"`, `"omaplug"`, `"omarchy.elsewhen"`, `"orbital.power"`, `"orbital.doctor"`). When `quickAccess` is set to an array on the `orbital.tray` widget entry in `shell.json`, items render in the configured order. Each entry can be:
+
+- a **string** matching a built-in id, or
+- an **object** overriding a built-in item (`"enabled": false` to omit, or custom `label` / `description` / `glyph` / `showWhen`) or defining a custom / third-party plugin shortcut (`id`, `label`, `description`, `glyph`, `ipcTarget`, `ipcMethod`, `command`, `hostInTray`, `showWhen`, `enabled`).
+
+| Field | Default | Meaning |
+|---|---|---|
+| `id` | required | Unique shortcut id (built-in id or third-party plugin id) |
+| `label` | `id` (or built-in copy) | Name shown in the drawer legend and accessible name |
+| `description` | `label` (or built-in copy) | Secondary action line in the drawer legend |
+| `glyph` | `""` (&rarr; `\uf013`) | Nerd Font / icon glyph rendered in the Quick access cell |
+| `ipcTarget` | `""` | IPC target invoked via `omarchy-shell <ipcTarget> <ipcMethod>` when not hosted |
+| `ipcMethod` | `"toggle"` | IPC method passed to `omarchy-shell` (e.g. `"open"`, `"toggle"`) |
+| `command` | `null` | Optional argv array (`["cmd", "--arg"]`) executed directly instead of IPC |
+| `hostInTray` | `false` | Set `true` only for `bar-widget`-only plugins hosted invisibly inside `Tray.qml` |
+| `showWhen` | `"always"` | Visibility rule: `"always"`, `"never"`, `"onAc"`, or `"healthy"` |
+| `enabled` | `true` | Set `false` to skip the entry |
+
+Example combining built-in ids with a third-party plugin shortcut (`orbital.gdrive`):
+
+```json
+{
+  "id": "orbital.tray",
+  "pinned": [],
+  "hidden": [],
+  "quickAccess": [
+    "omarchy.bluetooth",
+    "io.github.twiking.omasettings",
+    "omaplug",
+    "omarchy.elsewhen",
+    "orbital.power",
+    "orbital.doctor",
+    {
+      "id": "orbital.gdrive",
+      "label": "Google Drive",
+      "glyph": "",
+      "ipcTarget": "orbital.gdrive",
+      "ipcMethod": "open",
+      "hostInTray": false,
+      "showWhen": "always"
+    }
+  ],
+  "quickAccessSettings": {
+    "omarchy.elsewhen": {
+      "cities": []
+    }
+  }
+}
+```
+
 ### Upgrades & Rollback
 
 - **Upgrades:** When a previous Orbital installation is detected, `./install.sh` defaults to keeping your current bar and widget layout untouched; switching to the new bar layout requires an explicit choice in the wizard (or `--full`).
@@ -159,6 +211,7 @@ omarchy-shell omarchy.tray open
 omarchy-shell omarchy.tray close
 omarchy-shell omarchy.tray toggle
 omarchy-shell omarchy.tray quickAccess
+omarchy-shell omarchy.tray triggerQuickAccess orbital.gdrive
 
 # Orbital Indicators (status card and refresh)
 omarchy-shell orbital.indicators open
