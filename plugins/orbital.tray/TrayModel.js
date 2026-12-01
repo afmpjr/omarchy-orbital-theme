@@ -1,3 +1,41 @@
+// QML property bindings and Repeater modelData bridge JSON arrays as Qt
+// sequence proxies (e.g. V4Sequence / QVariantList) where Array.isArray() is
+// false. Convert array-like sequence objects (excluding strings, functions and
+// plain objects) into genuine JS arrays.
+function isArrayLike(value) {
+  if (!value || typeof value !== "object") return false
+  if (Array.isArray(value) || value instanceof Array) return true
+  if (typeof value.length !== "number" || value.length < 0 || !isFinite(value.length)) return false
+  var tag = Object.prototype.toString.call(value)
+  return tag !== "[object Object]" && tag !== "[object Function]"
+}
+
+function toArray(value) {
+  if (!isArrayLike(value)) return null
+  var out = []
+  for (var i = 0; i < value.length; i++) out.push(value[i])
+  return out
+}
+
+function asArray(value) {
+  return toArray(value) || []
+}
+
+function clonePlainValue(value) {
+  var list = toArray(value)
+  if (list) {
+    var arr = []
+    for (var i = 0; i < list.length; i++) arr.push(clonePlainValue(list[i]))
+    return arr
+  }
+  if (value && typeof value === "object") {
+    var obj = {}
+    for (var key in value) obj[key] = clonePlainValue(value[key])
+    return obj
+  }
+  return value
+}
+
 function text(value) {
   return String(value || "").toLowerCase()
 }
@@ -21,8 +59,8 @@ function entryId(entry) {
 function layoutHasWidget(layout, id) {
   var sections = ["left", "center", "right"]
   for (var s = 0; s < sections.length; s++) {
-    var entries = layout && layout[sections[s]]
-    if (!Array.isArray(entries)) continue
+    var entries = toArray(layout && layout[sections[s]])
+    if (!entries) continue
     for (var i = 0; i < entries.length; i++) {
       if (entryId(entries[i]) === id) return true
     }
@@ -62,8 +100,10 @@ function displayName(item) {
 // "hidden" wins over "pinned"; anything else lives in the drawer.
 function classify(id, pinnedIds, hiddenIds) {
   var key = String(id || "")
-  if (Array.isArray(hiddenIds) && hiddenIds.indexOf(key) !== -1) return "hidden"
-  if (Array.isArray(pinnedIds) && pinnedIds.indexOf(key) !== -1) return "pinned"
+  var hidden = toArray(hiddenIds)
+  if (hidden && hidden.indexOf(key) !== -1) return "hidden"
+  var pinned = toArray(pinnedIds)
+  if (pinned && pinned.indexOf(key) !== -1) return "pinned"
   return "drawer"
 }
 
@@ -72,7 +112,7 @@ function classify(id, pinnedIds, hiddenIds) {
 // (case-insensitive), then by id, so a given set of apps always lays out the
 // same. Returns a new array; the input is left alone.
 function sortDrawerItems(items) {
-  var list = Array.isArray(items) ? items.slice() : []
+  var list = asArray(items)
   return list
     .map(function(item, position) { return { item: item, position: position } })
     .sort(function(a, b) {
@@ -92,8 +132,8 @@ function sortDrawerItems(items) {
 // Pinned icons keep the order the user pinned them in; icons whose id is not
 // in the list (cannot happen via classify, but be total) go last, stable.
 function sortPinnedItems(items, pinnedIds) {
-  var list = Array.isArray(items) ? items.slice() : []
-  var order = Array.isArray(pinnedIds) ? pinnedIds : []
+  var list = asArray(items)
+  var order = asArray(pinnedIds)
   function rank(item) {
     var at = order.indexOf(String(item && item.id || ""))
     return at === -1 ? order.length : at
@@ -353,7 +393,7 @@ function cloneQuickAccessSpec(spec) {
     glyph: String(spec.glyph || "\uf013"),
     ipcTarget: spec.ipcTarget ? String(spec.ipcTarget) : "",
     ipcMethod: spec.ipcMethod ? String(spec.ipcMethod) : "toggle",
-    command: Array.isArray(spec.command) ? spec.command.slice() : null,
+    command: toArray(spec.command),
     hostInTray: spec.hostInTray === true,
     showWhen: spec.showWhen ? String(spec.showWhen) : "always"
   }
@@ -364,12 +404,13 @@ function normalizeQuickAccessConfig(configuredItems) {
   for (var d = 0; d < DEFAULT_QUICK_ACCESS_ITEMS.length; d++) {
     byId[DEFAULT_QUICK_ACCESS_ITEMS[d].id] = DEFAULT_QUICK_ACCESS_ITEMS[d]
   }
-  if (!Array.isArray(configuredItems)) {
+  var list = toArray(configuredItems)
+  if (!list) {
     return DEFAULT_QUICK_ACCESS_ITEMS.map(cloneQuickAccessSpec)
   }
   var result = []
-  for (var i = 0; i < configuredItems.length; i++) {
-    var raw = configuredItems[i]
+  for (var i = 0; i < list.length; i++) {
+    var raw = list[i]
     if (typeof raw === "string") {
       if (byId[raw]) result.push(cloneQuickAccessSpec(byId[raw]))
       continue
@@ -418,18 +459,21 @@ function resolveDoctorStatus(doctorState, isStateValid, lastModifiedEpochMs, now
   if (updatedEpoch === 0 && lastModifiedEpochMs) updatedEpoch = Number(lastModifiedEpochMs)
   if (updatedEpoch === 0 || (now - updatedEpoch) > 60000) return "stale"
 
-  if (doctorState.smart && Array.isArray(doctorState.smart.devices)) {
-    for (var d = 0; d < doctorState.smart.devices.length; d++) {
-      var dev = doctorState.smart.devices[d]
+  var smartDevices = doctorState.smart ? toArray(doctorState.smart.devices) : null
+  if (smartDevices) {
+    for (var d = 0; d < smartDevices.length; d++) {
+      var dev = smartDevices[d]
       if (dev && (dev.failing === true || String(dev.health).toUpperCase() === "FAILING")) return "critical"
     }
   }
-  if (Array.isArray(doctorState.failed_units) && doctorState.failed_units.length > 0) {
+  var failedUnits = toArray(doctorState.failed_units)
+  var findings = toArray(doctorState.findings)
+  if (failedUnits && failedUnits.length > 0) {
     var hasCritical = false
-    var hasFindings = Array.isArray(doctorState.findings) && doctorState.findings.length > 0
+    var hasFindings = !!(findings && findings.length > 0)
     if (hasFindings) {
-      for (var cf = 0; cf < doctorState.findings.length; cf++) {
-        if (doctorState.findings[cf] && doctorState.findings[cf].severity === "critical") {
+      for (var cf = 0; cf < findings.length; cf++) {
+        if (findings[cf] && findings[cf].severity === "critical") {
           hasCritical = true
           break
         }
@@ -438,10 +482,10 @@ function resolveDoctorStatus(doctorState, isStateValid, lastModifiedEpochMs, now
     if (doctorState.status !== "warning" || hasCritical || !hasFindings) return "critical"
   }
   if (doctorState.status === "critical") return "critical"
-  if (Array.isArray(doctorState.findings)) {
+  if (findings) {
     var sawWarning = false
-    for (var f = 0; f < doctorState.findings.length; f++) {
-      var finding = doctorState.findings[f]
+    for (var f = 0; f < findings.length; f++) {
+      var finding = findings[f]
       if (finding && finding.severity === "critical") return "critical"
       if (finding && finding.severity === "warning") sawWarning = true
     }
@@ -525,9 +569,7 @@ function quickAccessCaption(qaItem, trayCount, quickCount, locale) {
 }
 
 function sectionedLayout(sectionCounts, options) {
-  var counts = Array.isArray(sectionCounts)
-    ? sectionCounts.map(function(n) { return Math.max(0, Math.floor(Number(n) || 0)) })
-    : []
+  var counts = asArray(sectionCounts).map(function(n) { return Math.max(0, Math.floor(Number(n) || 0)) })
   var maxCount = 0
   var total = 0
   for (var i = 0; i < counts.length; i++) {
@@ -543,9 +585,7 @@ function sectionedLayout(sectionCounts, options) {
 }
 
 function moveFocusSections(index, key, sectionCounts, columns) {
-  var counts = Array.isArray(sectionCounts)
-    ? sectionCounts.map(function(n) { return Math.max(0, Math.floor(Number(n) || 0)) })
-    : []
+  var counts = asArray(sectionCounts).map(function(n) { return Math.max(0, Math.floor(Number(n) || 0)) })
   var total = 0
   var starts = []
   for (var s = 0; s < counts.length; s++) {
@@ -666,9 +706,10 @@ function tabFocus(index, count, backwards) {
 // is open moves an icon between groups.
 function indexOfItem(items, id) {
   var key = String(id === undefined || id === null ? "" : id)
-  if (key === "" || !Array.isArray(items)) return -1
-  for (var n = 0; n < items.length; n++) {
-    if (String(items[n] && items[n].id || "") === key) return n
+  var list = toArray(items)
+  if (key === "" || !list) return -1
+  for (var n = 0; n < list.length; n++) {
+    if (String(list[n] && list[n].id || "") === key) return n
   }
   return -1
 }
@@ -806,7 +847,7 @@ var CONTRAST_STEPS = 25
 // of collapsing to black or white. `fg` itself if it already passes.
 function ensureContrast(fg, backgrounds, minimum, toward) {
   var need = minimum === undefined ? 4.5 : minimum
-  var surfaces = Array.isArray(backgrounds) ? backgrounds : [backgrounds]
+  var surfaces = toArray(backgrounds) || [backgrounds]
   for (var step = 0; step <= CONTRAST_STEPS; step++) {
     var t = step * CONTRAST_STEP
     var mixed = {
@@ -872,6 +913,10 @@ function derivePalette(card, text, accent, urgent) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    isArrayLike: isArrayLike,
+    toArray: toArray,
+    asArray: asArray,
+    clonePlainValue: clonePlainValue,
     itemNamed: itemNamed,
     entryId: entryId,
     layoutHasWidget: layoutHasWidget,
