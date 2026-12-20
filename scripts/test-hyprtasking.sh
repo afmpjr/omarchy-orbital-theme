@@ -53,7 +53,7 @@ _G.hl = {
   plugin = {
     load = function(path)
       table.insert(calls.loads, path)
-      if mode == "loaded" or mode == "no_helper" then
+      if mode == "loaded" or mode == "no_helper" or mode == "two_pass" then
         _G.hl.plugin.hyprtasking = {
           toggle = function(target)
             table.insert(calls.toggles, target)
@@ -95,6 +95,10 @@ _G.o = {
 }
 
 dofile(mod_path)
+if mode == "two_pass" then
+  -- Simulate Hyprland's second config pass after plugin load, with hl.plugin.hyprtasking already populated.
+  dofile(mod_path)
+end
 
 -- Emit deterministic summary lines for shell assertions
 orig_print("SUMMARY loads=" .. #calls.loads .. " configs=" .. #calls.configs .. " unbinds=" .. #calls.unbinds .. " binds=" .. #calls.binds)
@@ -194,6 +198,13 @@ touch "$HOME/.local/share/orbital-hyprtasking/libhyprtasking.so"
 out="$("$LUA_BIN" "$T/run_lua_case.lua" "$LUA_MOD" "no_helper")"
 grep -q '^TOGGLE cursor$' <<<"$out" || bad "missing helper should fall back to toggle('cursor'): $out"
 ok "Lua fallback: missing helper invokes hl.plugin.hyprtasking.toggle('cursor')"
+
+# 8b. Two-pass reload regression (ST-560): hl.plugin.load must run on pass 2 even when hl.plugin.hyprtasking is populated
+reset_home
+touch "$HOME/.local/share/orbital-hyprtasking/libhyprtasking.so"
+out="$("$LUA_BIN" "$T/run_lua_case.lua" "$LUA_MOD" "two_pass")"
+grep -q '^SUMMARY loads=2 configs=2 unbinds=2 binds=2$' <<<"$out" || bad "two-pass reload must call hl.plugin.load on every pass (ST-560): $out"
+ok "Lua reload (ST-560): 2-pass reload keeps calling hl.plugin.load when hl.plugin.hyprtasking is already populated"
 
 # --- bin/orbital-hyprtasking stubbed hyprctl tests ----------------------------
 cat > "$T/bin/hyprctl" <<'STUB'
