@@ -218,3 +218,46 @@ grep -q 'setPreference("overview"' "$REPO/plugins/orbital.settings/Settings.qml"
 grep -q 'setPreference("overview-layout"' "$REPO/plugins/orbital.settings/Settings.qml"
 grep -q 'setPreference("overview-hotkey"' "$REPO/plugins/orbital.settings/Settings.qml"
 ok "Settings.qml exposes overview controls and manual external install hint"
+
+# Hyprland 0.57+ css gaps fallback when orbital-gaps.lua is absent
+rm -f "$HYPR/orbital-gaps.lua" "$HYPR/orbital-keyboard.lua"
+mkdir -p "$T/css-bin"
+cat > "$T/css-bin/hyprctl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "getoption general:gaps_in -j") echo '{"option": "general:gaps_in", "css": "5 5 5 5", "set": true }' ;;
+  "getoption general:gaps_out -j") echo '{"option": "general:gaps_out", "css": "12 12 12 12", "set": true }' ;;
+  "getoption input:kb_layout -j") echo '{"option": "input:kb_layout", "str": "br,us", "set": true }' ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$T/css-bin/hyprctl"
+state=$(PATH="$T/css-bin:$PATH" "$PLUGINS/orbital.settings/orbital-settings-state")
+[[ $(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["gaps"], d["keyboard"])' "$state") == "5,12 br,us" ]]
+
+cat > "$T/css-bin/hyprctl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  "getoption general:gaps_in -j") echo '{"option": "general:gaps_in", "css": "not-a-number", "set": true }' ;;
+  "getoption general:gaps_out -j") echo '{"option": "general:gaps_out", "int": 12, "set": true }' ;;
+  "getoption input:kb_layout -j") echo '{"option": "input:kb_layout", "str": "us", "set": true }' ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$T/css-bin/hyprctl"
+! PATH="$T/css-bin:$PATH" "$PLUGINS/orbital.settings/orbital-settings-state" >/dev/null 2>&1
+ok "orbital-settings-state parses Hyprland css gap options and rejects invalid css"
+
+python3 - "$REPO/plugins/orbital.settings/Settings.qml" <<'PY'
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+card_start = src.index("BorderSurface {\n      id: card")
+main_col = src.index("Column {\n        id: mainCol", card_start)
+header = src[card_start:main_col]
+assert "MouseArea { anchors.fill: parent; onClicked: {} }" in header, (
+    "BorderSurface id:card must block click-through before mainCol"
+)
+PY
+ok "Settings.qml card blocks click-through to backdrop MouseArea"

@@ -700,6 +700,10 @@ Item {
       borderSpec: root.borderSpec
       padding: Style.spacing.panelPadding
 
+      // Absorb non-interactive clicks on the card (gaps, disabled rows, empty Flickable areas)
+      // so they do not fall through to the backdrop MouseArea and close the panel.
+      MouseArea { anchors.fill: parent; onClicked: {} }
+
       Column {
         id: mainCol
         anchors.fill: parent
