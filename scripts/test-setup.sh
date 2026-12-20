@@ -48,10 +48,32 @@ mkdir -p "$T/bin"
 cat > "$T/bin/omarchy" <<'STUB'
 #!/usr/bin/env bash
 echo "omarchy $*" >> "$HOME/omarchy-calls.log"
+SJ="$HOME/.config/omarchy/shell.json"
+case "${1:-} ${2:-}" in
+  "plugin catalog")
+    shopt -s nullglob
+    manifests=("$HOME/.config/omarchy/plugins"/*/manifest.json)
+    if (( ${#manifests[@]} == 0 )); then
+      echo "[]"
+    else
+      jq -s '[ .[] | {id: .id, name: (.name // .id)} ]' "${manifests[@]}"
+    fi
+    ;;
+  "plugin list")
+    {
+      jq -r '
+        (.disabledPlugins // []) as $dis |
+        [.bar.layout[]?[]?.id] | map(select(. as $id | ($dis | index($id)) == null)) | .[]
+      ' "$SJ" 2>/dev/null || true
+    } | sort -u | grep . | awk '{printf "%-32s enabled   stub\n", $1}' || true
+    ;;
+esac
 exit 0
 STUB
-chmod +x "$T/bin/omarchy"
-export PATH="$T/bin:$PATH"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/quickshell"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/systemctl"
+chmod +x "$T/bin/omarchy" "$T/bin/quickshell" "$T/bin/systemctl"
+export PATH="$T/bin:$PATH" ORBITAL_INSTALL_NO_WAIT=1
 i=0
 for pos in bottom top left right; do
   : > "$HOME/omarchy-calls.log"
@@ -62,6 +84,32 @@ for pos in bottom top left right; do
   i=$((i+1))
 done
 (( fail == 0 )) && ok "bar position passes exact value for all 4"
+
+# 8. workspace provider: unavailable tornikegomareli.spaces shows manual install hint and never auto-installs
+mkdir -p "$HOME/.config/omarchy/plugins/orbital.workspaces"
+cat > "$HOME/.config/omarchy/plugins/orbital.workspaces/manifest.json" <<'EOF'
+{"schemaVersion":1,"id":"orbital.workspaces","name":"Orbital Workspaces"}
+EOF
+cat > "$HOME/.config/omarchy/shell.json" <<'EOF'
+{"bar":{"id":"orbital.floating-bar","centerAnchor":"orbital.workspaces","layout":{"center":[{"id":"orbital.workspaces"}]}}}
+EOF
+: > "$HOME/omarchy-calls.log"
+out="$(printf 'jjj\njj\nj\n\nq' | timeout 15 bash "$SETUP" 2>&1 || true)"
+grep -q "omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces" <<<"$out" || bad "missing spaces manual install hint in orbital-setup"
+! grep -q "plugin add" "$HOME/omarchy-calls.log" || bad "orbital-setup invoked omarchy plugin add"
+[[ $("$REPO/bin/orbital-workspace-provider" --status) == "orbital.workspaces" ]] || bad "missing spaces modified shell.json"
+(( fail == 0 )) && ok "widgets workspace-provider shows manual install hint when spaces is absent"
+
+# 9. workspace provider: switches to tornikegomareli.spaces and back to orbital.workspaces when installed
+mkdir -p "$HOME/.config/omarchy/plugins/tornikegomareli.spaces"
+cat > "$HOME/.config/omarchy/plugins/tornikegomareli.spaces/manifest.json" <<'EOF'
+{"schemaVersion":1,"id":"tornikegomareli.spaces","name":"Spaces"}
+EOF
+printf 'jjj\njj\nj\nq' | timeout 15 bash "$SETUP" >/dev/null 2>&1 || bad "setup switch to spaces failed"
+[[ $("$REPO/bin/orbital-workspace-provider" --status) == "tornikegomareli.spaces" ]] || bad "setup did not switch to tornikegomareli.spaces"
+printf 'jjj\njj\n\nq' | timeout 15 bash "$SETUP" >/dev/null 2>&1 || bad "setup switch back to orbital failed"
+[[ $("$REPO/bin/orbital-workspace-provider" --status) == "orbital.workspaces" ]] || bad "setup did not switch back to orbital.workspaces"
+(( fail == 0 )) && ok "widgets workspace-provider switches cleanly between orbital.workspaces and tornikegomareli.spaces"
 
 rm -rf "$T"
 if (( fail > 0 )); then echo "SETUP TESTS: $fail failed"; exit 1; fi
