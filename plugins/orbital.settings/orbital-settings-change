@@ -15,6 +15,47 @@ ensure_loader() {
     printf 'require("hypr.%s") -- orbital\n' "$module" >> "$hypr/hyprland.lua"
 }
 reload_hypr() { hyprctl reload >/dev/null || fail "Hyprland reload failed"; }
+hyprtasking_state_file() {
+  printf '%s\n' "${ORBITAL_HYPRTASKING_STATE:-$home/.local/state/omarchy/orbital-hyprtasking.json}"
+}
+hyprtasking_enabled_in_state() {
+  local sf
+  sf="$(hyprtasking_state_file)"
+  [[ -f $sf ]] && [[ $(jq -r 'if (.enabled | type) == "boolean" then .enabled else false end' "$sf" 2>/dev/null || echo false) == true ]]
+}
+write_hyprtasking_state() {
+  local field=$1 raw_val=$2 is_bool=${3:-0}
+  local sf sdir tmp val
+  sf="$(hyprtasking_state_file)"
+  sdir="$(dirname "$sf")"
+  mkdir -p "$sdir"
+  local cur_enabled=false cur_layout=auto cur_hotkey="SUPER + TAB" cur_override=false
+  if [[ -f $sf ]]; then
+    val="$(jq -r 'if (.enabled | type) == "boolean" then .enabled else empty end' "$sf" 2>/dev/null || true)"
+    [[ $val == true || $val == false ]] && cur_enabled=$val
+    val="$(jq -r '.layout // empty' "$sf" 2>/dev/null || true)"
+    [[ $val =~ ^(auto|grid|linear)$ ]] && cur_layout=$val
+    val="$(jq -r '.hotkey // empty' "$sf" 2>/dev/null || true)"
+    [[ -n $val ]] && cur_hotkey=$val
+    val="$(jq -r 'if (.override_macos_tab | type) == "boolean" then .override_macos_tab else empty end' "$sf" 2>/dev/null || true)"
+    [[ $val == true || $val == false ]] && cur_override=$val
+  fi
+  tmp="$(mktemp "$sdir/.orbital-hyprtasking.json.XXXXXX")"
+  if ! jq -n \
+    --argjson enabled "$cur_enabled" \
+    --arg layout "$cur_layout" \
+    --arg hotkey "$cur_hotkey" \
+    --argjson override_macos_tab "$cur_override" \
+    --arg field "$field" \
+    --arg raw "$raw_val" \
+    --argjson is_bool "$is_bool" \
+    '{enabled:$enabled,layout:$layout,hotkey:$hotkey,override_macos_tab:$override_macos_tab}
+     | if $is_bool == 1 then .[$field] = ($raw == "true") else .[$field] = $raw end' > "$tmp"; then
+    rm -f "$tmp"
+    fail "could not write $sf"
+  fi
+  mv "$tmp" "$sf"
+}
 
 case "$key" in
   accent)
@@ -126,6 +167,52 @@ case "$key" in
     wp_helper="$(readlink -f "$wp_helper")"
     [[ -x $wp_helper ]] || fail "orbital-workspace-provider helper not executable"
     "$wp_helper" --detached "$value" >/dev/null
+    ;;
+  overview)
+    [[ $value =~ ^(true|false)$ ]] || fail "invalid overview value"
+    if [[ $value == true ]]; then
+      so_path="${ORBITAL_HYPRTASKING_SO:-$home/.local/share/orbital-hyprtasking/libhyprtasking.so}"
+      [[ -f $so_path ]] || fail "libhyprtasking.so is not installed"
+    fi
+    write_hyprtasking_state enabled "$value" 1
+    mkdir -p "$hypr"
+    if [[ $value == true ]]; then
+      if [[ ! -f $hypr/orbital-hyprtasking.lua ]]; then
+        src=""
+        script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        for candidate in \
+          "$plugins/orbital.settings/orbital-hyprtasking.lua" \
+          "$script_dir/../../hypr/orbital-hyprtasking.lua"; do
+          if [[ -f $candidate ]]; then
+            src="$candidate"
+            break
+          fi
+        done
+        [[ -n $src ]] || fail "orbital-hyprtasking.lua not found"
+        cp "$src" "$hypr/orbital-hyprtasking.lua" || fail "could not install orbital-hyprtasking.lua"
+      fi
+      ensure_loader orbital-hyprtasking
+    elif [[ -f $hypr/hyprland.lua ]]; then
+      temp=$(mktemp "$hypr/.hyprland.lua.XXXXXX")
+      grep -vE '^[[:space:]]*require\("hypr\.orbital-hyprtasking"\)' \
+        "$hypr/hyprland.lua" > "$temp" || [[ $? == 1 ]] || { rm -f "$temp"; fail "could not update Hyprland config"; }
+      mv "$temp" "$hypr/hyprland.lua"
+    fi
+    reload_hypr
+    ;;
+  overview-layout)
+    [[ $value =~ ^(auto|grid|linear)$ ]] || fail "invalid overview layout"
+    write_hyprtasking_state layout "$value" 0
+    if hyprtasking_enabled_in_state && grep -qF 'require("hypr.orbital-hyprtasking")' "$hypr/hyprland.lua" 2>/dev/null; then
+      reload_hypr
+    fi
+    ;;
+  overview-hotkey)
+    [[ $value =~ ^(SUPER \+ TAB|SUPER \+ GRAVE|SUPER \+ O|SUPER \+ W|SUPER \+ SHIFT \+ TAB|ALT \+ TAB)$ ]] || fail "invalid overview hotkey"
+    write_hyprtasking_state hotkey "$value" 0
+    if hyprtasking_enabled_in_state && grep -qF 'require("hypr.orbital-hyprtasking")' "$hypr/hyprland.lua" 2>/dev/null; then
+      reload_hypr
+    fi
     ;;
   *) fail "unknown setting: $key" ;;
 esac

@@ -274,10 +274,142 @@ sec_gaps() {
   run_quiet hyprctl reload
 }
 
+write_overview_state() {
+  local field="$1" raw_val="$2" is_bool="${3:-0}"
+  local sf="${ORBITAL_HYPRTASKING_STATE:-$HOME/.local/state/omarchy/orbital-hyprtasking.json}"
+  local sdir tmp val cur_enabled=false cur_layout=auto cur_hotkey="SUPER + TAB" cur_override=false
+  sdir="$(dirname "$sf")"
+  mkdir -p "$sdir"
+  if [[ -f $sf ]]; then
+    val="$(jq -r 'if (.enabled | type) == "boolean" then .enabled else empty end' "$sf" 2>/dev/null || true)"
+    [[ $val == true || $val == false ]] && cur_enabled=$val
+    val="$(jq -r '.layout // empty' "$sf" 2>/dev/null || true)"
+    [[ $val =~ ^(auto|grid|linear)$ ]] && cur_layout=$val
+    val="$(jq -r '.hotkey // empty' "$sf" 2>/dev/null || true)"
+    [[ -n $val ]] && cur_hotkey=$val
+    val="$(jq -r 'if (.override_macos_tab | type) == "boolean" then .override_macos_tab else empty end' "$sf" 2>/dev/null || true)"
+    [[ $val == true || $val == false ]] && cur_override=$val
+  fi
+  tmp="$(mktemp "$sdir/.orbital-hyprtasking.json.XXXXXX")"
+  if ! jq -n \
+    --argjson enabled "$cur_enabled" \
+    --arg layout "$cur_layout" \
+    --arg hotkey "$cur_hotkey" \
+    --argjson override_macos_tab "$cur_override" \
+    --arg field "$field" \
+    --arg raw "$raw_val" \
+    --argjson is_bool "$is_bool" \
+    '{enabled:$enabled,layout:$layout,hotkey:$hotkey,override_macos_tab:$override_macos_tab}
+     | if $is_bool == 1 then .[$field] = ($raw == "true") else .[$field] = $raw end' > "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  mv "$tmp" "$sf"
+}
+
+sec_overview() {
+  local so_path="${ORBITAL_HYPRTASKING_SO:-$HOME/.local/share/orbital-hyprtasking/libhyprtasking.so}"
+  local sf="${ORBITAL_HYPRTASKING_STATE:-$HOME/.local/state/omarchy/orbital-hyprtasking.json}"
+  local hypr="$HOME/.config/hypr"
+  local installed=0 enabled=false layout=auto hotkey="SUPER + TAB" macos_warn=0
+  [[ -f $so_path ]] && installed=1
+  if [[ -f $sf ]]; then
+    local val
+    val="$(jq -r 'if (.enabled | type) == "boolean" then .enabled else empty end' "$sf" 2>/dev/null || true)"
+    [[ $val == true || $val == false ]] && enabled=$val
+    val="$(jq -r '.layout // empty' "$sf" 2>/dev/null || true)"
+    [[ $val =~ ^(auto|grid|linear)$ ]] && layout=$val
+    val="$(jq -r '.hotkey // empty' "$sf" 2>/dev/null || true)"
+    [[ -n $val ]] && hotkey=$val
+  fi
+  if [[ -f $hypr/keybindings-preset ]] && [[ $(tr '[:upper:]' '[:lower:]' < "$hypr/keybindings-preset" | tr -d '[:space:]') == "macos-like" ]]; then
+    macos_warn=1
+  elif grep -q 'hypr.orbital-keys-mac' "$hypr/hyprland.lua" 2>/dev/null; then
+    macos_warn=1
+  fi
+
+  local state_label="off"
+  if (( ! installed )); then
+    state_label="not installed"
+  elif [[ $enabled == true ]]; then
+    state_label="on"
+  fi
+  local hotkey_label="$hotkey"
+  (( macos_warn )) && [[ $hotkey == "SUPER + TAB" ]] && hotkey_label="$hotkey (conflicts with macos-like Cmd+Tab)"
+
+  menu "Workspace overview (now: $state_label, layout: $layout)" \
+    "Enable / Disable overview ($state_label)" \
+    "Layout mode ($layout)" \
+    "Hotkey ($hotkey_label)" || return 0
+  (( QUIT || BACK )) && return 0
+
+  if (( CHOICE == 0 )); then
+    if [[ $enabled == true ]]; then
+      write_overview_state enabled false 1 || return 0
+      if [[ -f $hypr/hyprland.lua ]]; then
+        local tmp
+        tmp="$(mktemp "$hypr/.hyprland.lua.XXXXXX")"
+        grep -vE '^[[:space:]]*require\("hypr\.orbital-hyprtasking"\)' \
+          "$hypr/hyprland.lua" > "$tmp" || [[ $? == 1 ]]
+        mv "$tmp" "$hypr/hyprland.lua"
+      fi
+      run_quiet hyprctl reload
+      return 0
+    fi
+    if (( ! installed )); then
+      draw_clear
+      printf 'libhyprtasking.so is not installed at:\n  %s\n\n' "$so_path"
+      printf 'Build and install the optional external plugin manually with:\n'
+      printf '  git clone https://github.com/afmpjr/orbital-hyprtasking && cd orbital-hyprtasking && bash scripts/build.sh\n'
+      printf '\nPress Enter to go back.\n'
+      read_key >/dev/null
+      return 0
+    fi
+    write_overview_state enabled true 1 || return 0
+    mkdir -p "$hypr"
+    if [[ ! -f $hypr/orbital-hyprtasking.lua && -f $REPO/hypr/orbital-hyprtasking.lua ]]; then
+      cp "$REPO/hypr/orbital-hyprtasking.lua" "$hypr/orbital-hyprtasking.lua"
+    fi
+    grep -qF 'require("hypr.orbital-hyprtasking")' "$hypr/hyprland.lua" 2>/dev/null || \
+      printf 'require("hypr.orbital-hyprtasking") -- orbital\n' >> "$hypr/hyprland.lua"
+    run_quiet hyprctl reload
+  elif (( CHOICE == 1 )); then
+    menu "Overview layout (now: $layout)" \
+      "auto (linear <=4 occupied, grid otherwise)" \
+      "grid (3x3)" \
+      "linear (horizontal strip)" || return 0
+    (( QUIT || BACK )) && return 0
+    local next_layout="auto"
+    (( CHOICE == 1 )) && next_layout="grid"
+    (( CHOICE == 2 )) && next_layout="linear"
+    write_overview_state layout "$next_layout" 0 || return 0
+    if [[ $enabled == true ]] && grep -qF 'require("hypr.orbital-hyprtasking")' "$hypr/hyprland.lua" 2>/dev/null; then
+      run_quiet hyprctl reload
+    fi
+  else
+    local tab_label="SUPER + TAB (default)"
+    (( macos_warn )) && tab_label="SUPER + TAB (warning: conflicts with macos-like Cmd+Tab)"
+    menu "Overview hotkey (now: $hotkey)" \
+      "$tab_label" \
+      "SUPER + GRAVE (avoids Super+Tab conflict)" \
+      "SUPER + O" \
+      "SUPER + W" || return 0
+    (( QUIT || BACK )) && return 0
+    local next_hotkey="SUPER + TAB"
+    (( CHOICE == 1 )) && next_hotkey="SUPER + GRAVE"
+    (( CHOICE == 2 )) && next_hotkey="SUPER + O"
+    (( CHOICE == 3 )) && next_hotkey="SUPER + W"
+    write_overview_state hotkey "$next_hotkey" 0 || return 0
+    if [[ $enabled == true ]] && grep -qF 'require("hypr.orbital-hyprtasking")' "$hypr/hyprland.lua" 2>/dev/null; then
+      run_quiet hyprctl reload
+    fi
+  fi
+}
+
 sec_extras() {
   local wk="unknown"
   grep -q 'hypr.orbital-keys-windows' "$HOME/.config/hypr/hyprland.lua" 2>/dev/null && wk="on" || wk="off"
-  menu "Extras (windows-keys: $wk)" "Windows-keys on/off" "Refazer pins do dock" || return 0
+  menu "Extras (windows-keys: $wk)" "Windows-keys on/off" "Refazer pins do dock" "Workspace overview (Hyprtasking)" || return 0
   (( QUIT || BACK )) && return 0
   if (( CHOICE == 0 )); then
     if [[ $wk == on ]]; then
@@ -292,8 +424,10 @@ sec_extras() {
       fi
     fi
     run_quiet hyprctl reload
-  else
+  elif (( CHOICE == 1 )); then
     run_quiet rm -f "$HOME/.local/state/omarchy/orbital-dock.json" && mark_dirty
+  else
+    sec_overview
   fi
 }
 

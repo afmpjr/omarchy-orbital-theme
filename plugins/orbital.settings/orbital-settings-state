@@ -122,6 +122,36 @@ def spaces_installed():
     return (CONFIG / "omarchy/plugins/tornikegomareli.spaces/manifest.json").is_file()
 
 
+def overview_state():
+    so_env = os.environ.get("ORBITAL_HYPRTASKING_SO")
+    so_path = Path(so_env) if so_env else (HOME / ".local/share/orbital-hyprtasking/libhyprtasking.so")
+    state_env = os.environ.get("ORBITAL_HYPRTASKING_STATE")
+    state_path = Path(state_env) if state_env else (STATE / "orbital-hyprtasking.json")
+    enabled = False
+    layout = "auto"
+    hotkey = "SUPER + TAB"
+    try:
+        raw = json.loads(state_path.read_text())
+        if isinstance(raw, dict):
+            if isinstance(raw.get("enabled"), bool):
+                enabled = raw["enabled"]
+            if raw.get("layout") in {"auto", "grid", "linear"}:
+                layout = raw["layout"]
+            hk = raw.get("hotkey")
+            if isinstance(hk, str) and hk.strip():
+                hotkey = hk.strip()
+    except (OSError, json.JSONDecodeError, ValueError):
+        pass
+    macos_preset = read_text(CONFIG / "hypr/keybindings-preset").strip().lower() == "macos-like"
+    return {
+        "overviewInstalled": so_path.is_file(),
+        "overviewEnabled": enabled,
+        "overviewLayout": layout,
+        "overviewHotkey": hotkey,
+        "macosPreset": macos_preset,
+    }
+
+
 def wallpaper_value():
     current = STATE / "current/background"
     try:
@@ -177,6 +207,8 @@ def main():
         raise RuntimeError("Both shortcut profiles are enabled")
     shortcut_style = "mac" if mac_keys else "windows" if windows_keys else "default"
 
+    overview = overview_state()
+
     print(json.dumps({
         "accent": accent,
         "accentCustom": custom,
@@ -193,6 +225,7 @@ def main():
         "pinsBackup": (STATE / "orbital-dock.json.bak").is_file(),
         "workspaceProvider": workspace_provider_value(shell),
         "spacesInstalled": spaces_installed(),
+        **overview,
     }))
 
 
