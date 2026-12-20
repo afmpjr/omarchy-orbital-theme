@@ -1,0 +1,376 @@
+#!/usr/bin/env bash
+# Atomic switcher between built-in orbital.workspaces and optional third-party tornikegomareli.spaces.
+#
+# Usage:
+#   orbital-workspace-provider --status [--shell-json PATH]
+#   orbital-workspace-provider [options] <orbital|orbital.workspaces|spaces|tornikegomareli.spaces>
+#
+# Options:
+#   --status            Print active provider (tornikegomareli.spaces|orbital.workspaces|omarchy.workspaces|none)
+#   --shell-json PATH   Target shell.json path (default: $HOME/.config/omarchy/shell.json)
+#   --no-stop           Do not stop or restart the Omarchy shell around the edit
+#   --no-restart        Stop the shell (unless --no-stop) and edit, without restarting or checking live plugins
+#   --detached          Validate synchronously, then run the switch detached (systemd-run --user / setsid)
+#   --dry-run           Validate target, catalog, and shell.json without modifying anything
+#   -h, --help          Show this help text
+set -euo pipefail
+
+export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+
+readonly ORBITAL_WS="orbital.workspaces"
+readonly OMARCHY_WS="omarchy.workspaces"
+readonly SPACES_WS="tornikegomareli.spaces"
+readonly SPACES_REPO_URL="https://github.com/tornikegomareli/omarchy-spaces"
+readonly ALLOWLIST_RE='^(orbital\.workspaces|tornikegomareli\.spaces)$'
+
+STATUS_ONLY=0
+NO_STOP=0
+NO_RESTART=0
+DETACHED=0
+DRY_RUN=0
+SHELL_JSON="${HOME:-}/.config/omarchy/shell.json"
+TARGET_RAW=""
+
+usage() {
+  awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0"
+}
+
+die() {
+  echo "orbital-workspace-provider: $*" >&2
+  exit 1
+}
+
+nap() {
+  [[ ${ORBITAL_INSTALL_NO_WAIT:-} == 1 ]] || sleep "$1"
+}
+
+have_omarchy() {
+  command -v omarchy >/dev/null 2>&1
+}
+
+stop_shell() {
+  while timeout 5 quickshell kill -p "$OMARCHY_PATH/shell" --any-display >/dev/null 2>&1; do :; done
+}
+
+restart_shell_wait() {
+  local n
+  omarchy restart shell >/dev/null 2>&1 || true
+  for n in $(seq 1 30); do
+    omarchy plugin list >/dev/null 2>&1 && break
+    nap 2
+  done
+  nap 3
+}
+
+# Passive read-only detection via omarchy plugin catalog (never executes plugin code or auto-installs).
+catalog_has() {
+  local id="$1"
+  have_omarchy || return 1
+  omarchy plugin catalog 2>/dev/null | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null 2>&1
+}
+
+normalize_target() {
+  local raw="$1"
+  case "$raw" in
+    orbital|orbital.workspaces) printf '%s\n' "$ORBITAL_WS" ;;
+    spaces|tornikegomareli.spaces) printf '%s\n' "$SPACES_WS" ;;
+    *) return 1 ;;
+  esac
+}
+
+require_valid_target() {
+  local raw="$1" norm
+  norm="$(normalize_target "$raw")" || {
+    echo "orbital-workspace-provider: invalid workspace provider '$raw' (expected orbital|orbital.workspaces|spaces|tornikegomareli.spaces)" >&2
+    exit 2
+  }
+  [[ $norm =~ $ALLOWLIST_RE ]] || {
+    echo "orbital-workspace-provider: provider '$norm' rejected by allowlist" >&2
+    exit 2
+  }
+  printf '%s\n' "$norm"
+}
+
+print_status() {
+  local sj="$1"
+  if [[ ! -f $sj ]]; then
+    echo "none"
+    return 0
+  fi
+  jq -e . "$sj" >/dev/null 2>&1 || die "$sj is not valid JSON"
+  jq -r --arg spaces "$SPACES_WS" --arg orbital "$ORBITAL_WS" --arg omarchy "$OMARCHY_WS" '
+    (.disabledPlugins // []) as $dis |
+    ([.bar.layout[]?[]?.id] | map(select(. as $id | ($dis | index($id)) == null))) as $active |
+    if ($active | index($spaces)) != null then $spaces
+    elif ($active | index($orbital)) != null then $orbital
+    elif ($active | index($omarchy)) != null then $omarchy
+    else "none"
+    end
+  ' "$sj"
+}
+
+validate_preconditions() {
+  local target="$1" sj="$2"
+  command -v jq >/dev/null 2>&1 || die "missing requirement: jq"
+  if [[ $target == "$SPACES_WS" ]]; then
+    if ! catalog_has "$SPACES_WS"; then
+      echo "Error: $SPACES_WS is not installed." >&2
+      echo "Install the optional third-party addon manually with:" >&2
+      echo "  omarchy plugin add $SPACES_REPO_URL" >&2
+      exit 1
+    fi
+  elif [[ $target == "$ORBITAL_WS" ]]; then
+    if have_omarchy && ! catalog_has "$ORBITAL_WS"; then
+      die "$ORBITAL_WS is not present in the Omarchy plugin catalog"
+    fi
+  fi
+  [[ -f $sj ]] || die "shell.json not found at $sj"
+  jq -e . "$sj" >/dev/null 2>&1 || die "$sj is not valid JSON"
+}
+
+spawn_detached() {
+  local target="$1"
+  local -a child_args=()
+  [[ -n ${HOME:-} ]] || die "HOME is required for detached execution"
+  local state_dir="$HOME/.local/state/omarchy"
+  local log_file="$state_dir/workspace-provider.log"
+  mkdir -p "$state_dir" || die "could not create $state_dir"
+
+  child_args+=(--shell-json "$SHELL_JSON")
+  (( NO_STOP )) && child_args+=(--no-stop)
+  (( NO_RESTART )) && child_args+=(--no-restart)
+  (( DRY_RUN )) && child_args+=(--dry-run)
+  child_args+=("$target")
+
+  if [[ ${ORBITAL_WP_NO_SYSTEMD:-} != 1 ]] && command -v systemd-run >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 && systemctl --user is-system-running >/dev/null 2>&1; then
+    if systemd-run --user --collect --quiet --unit="orbital-workspace-provider-$$-$(date +%s)" \
+         --setenv=ORBITAL_WP_DETACHED_CHILD=1 \
+         --setenv="HOME=$HOME" \
+         --setenv="PATH=$PATH" \
+         --setenv="OMARCHY_PATH=$OMARCHY_PATH" \
+         --setenv="ORBITAL_INSTALL_NO_WAIT=${ORBITAL_INSTALL_NO_WAIT:-}" \
+         --setenv="ORBITAL_FAIL_AT=${ORBITAL_FAIL_AT:-}" \
+         "$0" "${child_args[@]}" >/dev/null 2>&1; then
+      echo "Scheduled detached switch to $target via systemd-run"
+      return 0
+    fi
+  fi
+
+  ORBITAL_WP_DETACHED_CHILD=1 setsid "$0" "${child_args[@]}" </dev/null >>"$log_file" 2>&1 &
+  echo "Scheduled detached switch to $target (log: $log_file)"
+}
+
+unique_backup_path() {
+  local base="${1}.bak-workspace-provider-$(date +%Y%m%dT%H%M%S)"
+  local candidate="$base" n=1
+  while [[ -e $candidate ]]; do
+    candidate="${base}.${n}"
+    ((n++))
+  done
+  printf '%s\n' "$candidate"
+}
+
+atomic_copy_file() {
+  local src="$1" dst="$2"
+  local dst_dir tmp
+  dst_dir="$(dirname "$dst")"
+  tmp="$(mktemp "$dst_dir/.shell.json.tmp.XXXXXX")"
+  cp "$src" "$tmp" || { rm -f "$tmp"; return 1; }
+  jq -e . "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+  chmod --reference="$src" "$tmp" 2>/dev/null || chmod 0644 "$tmp"
+  mv -f "$tmp" "$dst"
+}
+
+verify_switch() {
+  local target="$1" real_sj="$2"
+  if [[ ${ORBITAL_FAIL_AT:-} == "workspace-provider-verify" ]]; then
+    echo "Verification failed (simulated failure)" >&2
+    return 1
+  fi
+  jq -e . "$real_sj" >/dev/null 2>&1 || {
+    echo "Verification failed: $real_sj is not valid JSON" >&2
+    return 1
+  }
+
+  local layout_ok
+  layout_ok="$(jq -r --arg target "$target" --arg spaces "$SPACES_WS" --arg orbital "$ORBITAL_WS" --arg omarchy "$OMARCHY_WS" '
+    [ $spaces, $orbital, $omarchy ] as $all_ws |
+    ([.bar.layout[]?[]?.id | select(. as $id | $all_ws | index($id) != null)]) as $placed |
+    ([.bar.layout.center[]?.id | select(. == $target)]) as $in_center |
+    (.disabledPlugins // []) as $dis |
+    if ($placed | length) != 1 then "expected exactly 1 workspace widget in bar.layout, found: " + ($placed | join(","))
+    elif $placed[0] != $target then "expected " + $target + " in bar.layout, found " + $placed[0]
+    elif ($in_center | length) != 1 then "expected " + $target + " in bar.layout.center"
+    elif ($dis | index($target)) != null then $target + " is listed in disabledPlugins"
+    elif ($target == $spaces and ($dis | index($omarchy)) == null) then $omarchy + " must be in disabledPlugins while " + $spaces + " is active"
+    else "ok"
+    end
+  ' "$real_sj")"
+  if [[ $layout_ok != "ok" ]]; then
+    echo "Verification failed: $layout_ok" >&2
+    return 1
+  fi
+
+  if (( ! NO_STOP && ! NO_RESTART )) && have_omarchy; then
+    local list="" try ok_live=0
+    for try in 1 2 3 4 5; do
+      list="$(omarchy plugin list 2>/dev/null || true)"
+      if grep -qE "^${target//./\\.} +enabled" <<<"$list"; then
+        local conflict=0 other
+        for other in "$ORBITAL_WS" "$OMARCHY_WS" "$SPACES_WS"; do
+          [[ $other == "$target" ]] && continue
+          if grep -qE "^${other//./\\.} +enabled" <<<"$list"; then
+            conflict=1
+            break
+          fi
+        done
+        if (( ! conflict )); then
+          ok_live=1
+          break
+        fi
+      fi
+      nap 1
+    done
+    if (( ! ok_live )); then
+      echo "Verification failed: live 'omarchy plugin list' did not confirm $target exclusively enabled" >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+
+TMP_FILE=""
+cleanup_tmp() {
+  [[ -n ${TMP_FILE:-} && -e $TMP_FILE ]] && rm -f "$TMP_FILE" || true
+}
+trap cleanup_tmp EXIT INT TERM
+
+while (( $# )); do
+  case "$1" in
+    --status) STATUS_ONLY=1 ;;
+    --shell-json)
+      [[ $# -ge 2 ]] || die "--shell-json requires a path"
+      SHELL_JSON="$2"; shift ;;
+    --no-stop) NO_STOP=1 ;;
+    --no-restart) NO_RESTART=1 ;;
+    --detached) DETACHED=1 ;;
+    --dry-run) DRY_RUN=1 ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; break ;;
+    -*)
+      echo "orbital-workspace-provider: unknown option: $1" >&2
+      exit 2 ;;
+    *)
+      [[ -z $TARGET_RAW ]] || { echo "orbital-workspace-provider: unexpected extra argument: $1" >&2; exit 2; }
+      TARGET_RAW="$1" ;;
+  esac
+  shift
+done
+
+if (( $# )); then
+  [[ -z $TARGET_RAW && $# -eq 1 ]] || { echo "orbital-workspace-provider: unexpected extra arguments: $*" >&2; exit 2; }
+  TARGET_RAW="$1"
+fi
+
+if (( STATUS_ONLY )); then
+  [[ -z $TARGET_RAW ]] || { echo "orbital-workspace-provider: --status does not take a target argument" >&2; exit 2; }
+  print_status "$SHELL_JSON"
+  exit 0
+fi
+
+[[ -n $TARGET_RAW ]] || { usage >&2; exit 2; }
+TARGET="$(require_valid_target "$TARGET_RAW")"
+validate_preconditions "$TARGET" "$SHELL_JSON"
+
+if (( DRY_RUN )); then
+  echo "[dry-run] would switch workspace provider in $SHELL_JSON to $TARGET"
+  exit 0
+fi
+
+if (( DETACHED )) && [[ ${ORBITAL_WP_DETACHED_CHILD:-0} != 1 ]]; then
+  spawn_detached "$TARGET"
+  exit 0
+fi
+
+REAL_SJ="$(readlink -f "$SHELL_JSON")"
+SJ_DIR="$(dirname "$REAL_SJ")"
+LOCK_FILE="$SJ_DIR/.orbital-workspace-provider.lock"
+
+exec 9>"$LOCK_FILE"
+flock -w 30 9 || die "could not acquire lock $LOCK_FILE"
+
+if (( ! NO_STOP )) && have_omarchy; then
+  stop_shell
+fi
+
+BACKUP_FILE="$(unique_backup_path "$REAL_SJ")"
+cp -p "$REAL_SJ" "$BACKUP_FILE" || die "could not back up $REAL_SJ to $BACKUP_FILE"
+
+rollback_to_backup() {
+  echo "Rolling back $REAL_SJ from $BACKUP_FILE..." >&2
+  if (( ! NO_STOP )) && have_omarchy; then
+    stop_shell
+  fi
+  atomic_copy_file "$BACKUP_FILE" "$REAL_SJ" || echo "orbital-workspace-provider: CRITICAL: failed to restore $BACKUP_FILE" >&2
+  if (( ! NO_STOP && ! NO_RESTART )) && have_omarchy; then
+    restart_shell_wait
+  fi
+}
+
+TMP_FILE="$(mktemp "$SJ_DIR/.shell.json.tmp.XXXXXX")"
+
+if ! jq --arg target "$TARGET" --arg spaces "$SPACES_WS" --arg orbital "$ORBITAL_WS" --arg omarchy "$OMARCHY_WS" '
+  [ $spaces, $orbital, $omarchy ] as $all_ws |
+  .bar = (.bar // {}) |
+  .bar.layout = (.bar.layout // {}) |
+  ([.bar.layout[]?[]?]) as $all_entries |
+  (($all_entries | map(select(.id == $target)) | .[0]) // {id: $target}) as $target_entry |
+  ((.bar.layout.center // []) | map(.id) | [to_entries[] | select(.value as $id | $all_ws | index($id) != null) | .key] | .[0] // null) as $center_pos |
+  (.bar.layout |= with_entries(.value |= ((. // []) | map(select(.id as $id | ($all_ws | index($id)) == null))))) |
+  ((.bar.layout.center // []) as $cur_center |
+    .bar.layout.center = (
+      if $center_pos == null then $cur_center + [$target_entry]
+      elif $center_pos >= ($cur_center | length) then $cur_center + [$target_entry]
+      else $cur_center[0:$center_pos] + [$target_entry] + $cur_center[$center_pos:]
+      end
+    )
+  ) |
+  (if ((.bar.centerAnchor // null) as $ca | $ca != null and ($all_ws | index($ca) != null))
+   then .bar.centerAnchor = $target
+   else . end) |
+  (
+    ((.disabledPlugins // []) | map(select(. != $spaces and . != $orbital and . != $omarchy))) +
+    (if $target == $spaces then [$omarchy] else [] end)
+  ) as $new_disabled |
+  (if ($new_disabled | length) > 0 then .disabledPlugins = ($new_disabled | unique)
+   else del(.disabledPlugins) end) |
+  (if (.cloneSourceRestores? | type) == "object" then
+     .cloneSourceRestores |= del(.[$orbital]) |
+     if (.cloneSourceRestores | length) == 0 then del(.cloneSourceRestores) else . end
+   else . end)
+' "$REAL_SJ" > "$TMP_FILE"; then
+  rm -f "$TMP_FILE"; TMP_FILE=""
+  rollback_to_backup
+  die "jq transformation failed for $REAL_SJ"
+fi
+
+if ! jq -e . "$TMP_FILE" >/dev/null 2>&1; then
+  rm -f "$TMP_FILE"; TMP_FILE=""
+  rollback_to_backup
+  die "generated JSON is invalid"
+fi
+
+chmod --reference="$REAL_SJ" "$TMP_FILE" 2>/dev/null || chmod 0644 "$TMP_FILE"
+mv -f "$TMP_FILE" "$REAL_SJ"
+TMP_FILE=""
+
+if (( ! NO_STOP && ! NO_RESTART )) && have_omarchy; then
+  restart_shell_wait
+fi
+
+if ! verify_switch "$TARGET" "$REAL_SJ"; then
+  rollback_to_backup
+  exit 1
+fi
+
+echo "Workspace provider switched to $TARGET (backup: $BACKUP_FILE)"

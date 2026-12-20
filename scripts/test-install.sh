@@ -38,11 +38,23 @@ case "$1 $2" in
     esac ;;
   "plugin disable")
     SJ="$HOME/.config/omarchy/shell.json"
+    if [[ -f $HOME/enabled.txt ]]; then
+      grep -vxF "$3" "$HOME/enabled.txt" > "$HOME/enabled.txt.new" 2>/dev/null || true
+      mv "$HOME/enabled.txt.new" "$HOME/enabled.txt"
+    fi
     cloned_from="$(jq -r '.omarchy.clonedFrom // empty' "$HOME/.config/omarchy/plugins/$3/manifest.json" 2>/dev/null || true)"
     if [[ -n $cloned_from ]] && jq -e --arg id "$3" '[.bar.layout[]?[]?.id] | index($id)' "$SJ" >/dev/null 2>&1; then
       jq --arg id "$3" --arg cf "$cloned_from" '
         (.bar.layout // {}) |= with_entries(.value |= map(if .id == $id then .id = $cf else . end))
       ' "$SJ" > "$HOME/.sj.new" && mv "$HOME/.sj.new" "$SJ"
+    fi ;;
+  "plugin catalog")
+    shopt -s nullglob
+    manifests=("$HOME/.config/omarchy/plugins"/*/manifest.json)
+    if (( ${#manifests[@]} == 0 )); then
+      echo "[]"
+    else
+      jq -s '[ .[] | {id: .id, name: (.name // .id)} ]' "${manifests[@]}"
     fi ;;
   "bar move")   # move a widget to an index of a section, like the real CLI
     jq --arg id "$3" --arg sec "$5" --argjson idx "${7:-0}" '
@@ -59,8 +71,8 @@ case "$1 $2" in
   "theme remove") rm -rf "$HOME/.config/omarchy/themes/$3" ;;
   # A bar widget counts as enabled when it is in the bar layout: that is how the real shell decides.
   "plugin list")
-    { cat "$HOME/enabled.txt" 2>/dev/null
-      jq -r '.bar.layout[]?[]?.id, .bar.id // empty' "$HOME/.config/omarchy/shell.json" 2>/dev/null; } \
+    { grep -vxE 'orbital\.workspaces|omarchy\.workspaces|tornikegomareli\.spaces' "$HOME/enabled.txt" 2>/dev/null || true
+      jq -r '(.disabledPlugins // []) as $dis | [.bar.layout[]?[]?.id, (.bar.id // empty)] | map(select(. != "" and (. as $id | ($dis | index($id)) == null))) | .[]' "$HOME/.config/omarchy/shell.json" 2>/dev/null || true; } \
       | sort -u | grep . | awk '{printf "%-32s enabled   stub\n", $1}' || true ;;
 esac
 exit 0
@@ -91,7 +103,7 @@ GC="$HOME/.config/ghostty/config"
 SJ="$HOME/.config/omarchy/shell.json"
 [[ $(jq -r .bar.id "$SJ") == orbital.floating-bar && $(jq -r .bar.floatGapScale "$SJ") == 0.5 && $(jq -r .bar.cornerRadius "$SJ") == 10 ]] || bad "bar config"
 [[ $(jq -c '[.bar.layout.left[].id, .bar.layout.center[].id]' "$SJ") == '["orbital.dock","orbital.workspaces"]' ]] || bad "layout left/center"
-[[ $(jq -c '[.bar.layout.right[].id]' "$SJ") == '["orbital.tray","orbital.indicators","omarchy.network","omarchy.audio","orbital.power","orbital.keyboard","orbital.divider","orbital.clock","orbital.doctor","orbital.notifications"]' ]] || bad "layout right order: $(jq -c '[.bar.layout.right[].id]' "$SJ")"
+[[ $(jq -c '[.bar.layout.right[0:5][].id]' "$SJ") == '["orbital.tray","orbital.indicators","omarchy.network","omarchy.audio","orbital.power"]' && $(jq -c '[.bar.layout.right[-5:][].id]' "$SJ") == '["orbital.keyboard","orbital.divider","orbital.clock","orbital.doctor","orbital.notifications"]' ]] || bad "layout right order: $(jq -c '[.bar.layout.right[].id]' "$SJ")"
 jq -e '.bar.layout.right[0].quickAccessSettings["omarchy.elsewhen"].cities | type == "array" and length == 0' "$SJ" >/dev/null || bad "tray quickAccessSettings neutral cities default"
 ! jq -e '[.bar.layout[]?[]?.id] | any(. == "omarchy.bluetooth" or . == "io.github.twiking.omasettings" or . == "omaplug" or . == "omarchy.elsewhen" or . == "omarchy.tray" or . == "omarchy.indicators" or . == "omarchy.power")' "$SJ" >/dev/null || bad "Quick access or replaced builtin items leaked onto the bar"
 [[ $(jq -r '.bar.layout.right[-3].formatAlt' "$SJ") == "d MMMM 'W'ww yyyy" ]] || bad "clock format"
@@ -177,6 +189,8 @@ done
 for sh in \
   "$REPO/bin/orbital-setup" \
   "$REPO/bin/orbital-audio" \
+  "$REPO/bin/orbital-workspace-provider" \
+  "$REPO/scripts/test-workspace-provider.sh" \
   "$REPO/plugins/orbital.account/orbital-avatar" \
   "$REPO/plugins/orbital.crash/orbital-crash-show" \
   "$REPO/plugins/orbital.crash/orbital-crash-watch" \
@@ -507,7 +521,7 @@ command -v script >/dev/null || bad "pseudo-terminal utility 'script' is require
 env -u ORBITAL_INSTALL_NO_WAIT script -qec "bash '$REPO/install.sh' --no-restart" /dev/null >"$HOME/wizard.log" 2>&1 \
   || { cat "$HOME/wizard.log"; bad "guided install with Gum defaults failed"; }
 [[ $(jq -r .bar.id "$HOME/.config/omarchy/shell.json") == orbital.floating-bar ]] || bad "wizard did not apply the default Orbital bar"
-[[ $(jq -c '[.bar.layout.right[].id]' "$HOME/.config/omarchy/shell.json") == '["orbital.tray","orbital.indicators","omarchy.network","omarchy.audio","orbital.power","orbital.keyboard","orbital.divider","orbital.clock","orbital.doctor","orbital.notifications"]' ]] || bad "wizard default did not apply the new right-hand bar layout"
+[[ $(jq -c '[.bar.layout.right[0:5][].id]' "$HOME/.config/omarchy/shell.json") == '["orbital.tray","orbital.indicators","omarchy.network","omarchy.audio","orbital.power"]' && $(jq -c '[.bar.layout.right[-5:][].id]' "$HOME/.config/omarchy/shell.json") == '["orbital.keyboard","orbital.divider","orbital.clock","orbital.doctor","orbital.notifications"]' ]] || bad "wizard default did not apply the new right-hand bar layout"
 [[ ! -f $HOME/theme-set.txt ]] || bad "wizard's default activated the theme without consent"
 grep -q 'Installer.*complete\|Installation complete\|Installed' "$HOME/wizard.log" || bad "wizard install did not reach completion"
 export ORBITAL_INSTALL_NO_WAIT=1 HOME="$SAVED_HOME"
@@ -590,5 +604,71 @@ env -u ORBITAL_INSTALL_NO_WAIT ORBITAL_GUM_PICK='Migrate to orbital.floating-bar
 [[ $(jq -r .bar.id "$HOME/.config/omarchy/shell.json") == orbital.floating-bar ]] || bad "wizard migration did not move to orbital.floating-bar"
 ok "wizard can migrate orbital.bar to orbital.floating-bar"
 export ORBITAL_INSTALL_NO_WAIT=1 HOME="$SAVED_HOME"
+
+# ---- --workspaces orbital|spaces: optional tornikegomareli.spaces support ----
+# Missing addon: --workspaces spaces must fail in checks() before touching anything and print manual install hint.
+export HOME="$T/ws-missing"; rm -rf "$HOME"; mkdir -p "$HOME/.config/omarchy" "$HOME/.config/hypr"
+cp /usr/share/omarchy/config/omarchy/shell.json "$HOME/.config/omarchy/shell.json"
+cp "$HOME/.config/omarchy/shell.json" "$HOME/shell.before.json"
+printf 'require("default.hypr.omarchy")\n' > "$HOME/.config/hypr/hyprland.lua"
+rc=0
+ws_missing_out="$("$REPO/install.sh" --full --workspaces spaces --no-restart 2>&1)" || rc=$?
+[[ $rc -ne 0 ]] || bad "--workspaces spaces succeeded without tornikegomareli.spaces installed"
+grep -q 'omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces' <<<"$ws_missing_out" || bad "missing manual install instructions for spaces"
+! grep -q 'plugin add' "$HOME/omarchy-calls.log" 2>/dev/null || bad "installer attempted auto-install of spaces"
+cmp -s "$HOME/shell.before.json" "$HOME/.config/omarchy/shell.json" || bad "missing-spaces failure touched shell.json"
+[[ -z $(ls -A "$HOME/.config/omarchy/plugins" 2>/dev/null) ]] || bad "missing-spaces failure installed plugins"
+ok "--workspaces spaces rejects missing addon cleanly without touching the system"
+
+# --full --workspaces spaces with addon installed: places spaces, updates centerAnchor, disables omarchy.workspaces.
+export HOME="$T/ws-spaces"; rm -rf "$HOME"
+mkdir -p "$HOME/.config/omarchy/plugins/tornikegomareli.spaces" "$HOME/.config/hypr" "$HOME/.cache/spaces-favicons"
+printf '{"schemaVersion":1,"id":"tornikegomareli.spaces","name":"Spaces"}\n' > "$HOME/.config/omarchy/plugins/tornikegomareli.spaces/manifest.json"
+printf 'favicon\n' > "$HOME/.cache/spaces-favicons/example.ico"
+cp /usr/share/omarchy/config/omarchy/shell.json "$HOME/.config/omarchy/shell.json"
+printf 'require("default.hypr.omarchy")\n' > "$HOME/.config/hypr/hyprland.lua"
+"$REPO/install.sh" --full --workspaces spaces --no-restart >/dev/null 2>"$HOME/err.log" || { cat "$HOME/err.log"; bad "--full --workspaces spaces failed"; }
+SJ_WS="$HOME/.config/omarchy/shell.json"
+[[ $(jq -c '[.bar.layout.center[].id]' "$SJ_WS") == '["tornikegomareli.spaces"]' ]] || bad "--full --workspaces spaces did not place spaces in center"
+[[ $(jq -r '.bar.centerAnchor' "$SJ_WS") == tornikegomareli.spaces ]] || bad "--full --workspaces spaces did not set centerAnchor"
+! jq -e '[.bar.layout[]?[]?.id] | any(. == "orbital.workspaces" or . == "omarchy.workspaces")' "$SJ_WS" >/dev/null || bad "conflicting workspace widget remained with spaces"
+jq -e '.disabledPlugins | index("omarchy.workspaces") != null' "$SJ_WS" >/dev/null || bad "omarchy.workspaces not disabled with spaces"
+[[ -x $HOME/.local/bin/orbital-workspace-provider ]] || bad "orbital-workspace-provider helper not installed"
+! grep -q 'plugin add' "$HOME/omarchy-calls.log" || bad "installer called plugin add"
+# Re-running --full without --workspaces preserves configured spaces.
+"$REPO/install.sh" --full --no-restart >/dev/null 2>"$HOME/err.log" || { cat "$HOME/err.log"; bad "reinstall preserving spaces failed"; }
+[[ $(jq -c '[.bar.layout.center[].id]' "$SJ_WS") == '["tornikegomareli.spaces"]' ]] || bad "reinstall dropped configured spaces"
+ok "--full --workspaces spaces installs cleanly and is preserved on reinstall"
+
+# --bar-widgets --workspaces spaces over an existing orbital.workspaces setup switches atomically without duplicates.
+export HOME="$T/ws-bar-widgets"; rm -rf "$HOME"
+mkdir -p "$HOME/.config/omarchy/plugins/tornikegomareli.spaces" "$HOME/.config/hypr"
+printf '{"schemaVersion":1,"id":"tornikegomareli.spaces","name":"Spaces"}\n' > "$HOME/.config/omarchy/plugins/tornikegomareli.spaces/manifest.json"
+cp /usr/share/omarchy/config/omarchy/shell.json "$HOME/.config/omarchy/shell.json"
+printf 'require("default.hypr.omarchy")\n' > "$HOME/.config/hypr/hyprland.lua"
+"$REPO/install.sh" --bar-widgets --no-restart >/dev/null
+"$REPO/install.sh" --bar-widgets --workspaces spaces --no-restart >/dev/null 2>"$HOME/err.log" || { cat "$HOME/err.log"; bad "--bar-widgets --workspaces spaces failed"; }
+[[ $(jq -c '[.bar.layout[]?[]?.id | select(. == "tornikegomareli.spaces" or . == "orbital.workspaces" or . == "omarchy.workspaces")]' "$HOME/.config/omarchy/shell.json") == '["tornikegomareli.spaces"]' ]] || bad "--bar-widgets --workspaces spaces left duplicate workspace widgets"
+ok "--bar-widgets --workspaces spaces switches atomically without duplicates"
+
+# Graceful fallback: spaces configured in shell.json but removed from disk -> falls back to orbital.workspaces with warning.
+export HOME="$T/ws-spaces"
+rm -rf "$HOME/.config/omarchy/plugins/tornikegomareli.spaces"
+fb_err="$("$REPO/install.sh" --full --no-restart 2>&1)" || { echo "$fb_err"; bad "fallback install failed"; }
+grep -q 'falling back to orbital.workspaces' <<<"$fb_err" || bad "fallback warning missing when spaces was removed from disk"
+[[ $(jq -c '[.bar.layout.center[].id]' "$SJ_WS") == '["orbital.workspaces"]' ]] || bad "fallback did not restore orbital.workspaces"
+[[ $(jq -r '.bar.centerAnchor' "$SJ_WS") == orbital.workspaces ]] || bad "fallback did not update centerAnchor to orbital.workspaces"
+! jq -e 'has("disabledPlugins")' "$SJ_WS" >/dev/null || bad "fallback did not clean disabledPlugins"
+ok "graceful fallback to orbital.workspaces when spaces was removed from disk"
+
+# --uninstall removes ~/.local/bin/orbital-workspace-provider and preserves external spaces & ~/.cache/spaces-favicons.
+mkdir -p "$HOME/.config/omarchy/plugins/tornikegomareli.spaces"
+printf '{"schemaVersion":1,"id":"tornikegomareli.spaces","name":"Spaces"}\n' > "$HOME/.config/omarchy/plugins/tornikegomareli.spaces/manifest.json"
+"$REPO/install.sh" --uninstall --no-restart >/dev/null
+[[ ! -e $HOME/.local/bin/orbital-workspace-provider ]] || bad "uninstall left ~/.local/bin/orbital-workspace-provider"
+[[ -d $HOME/.config/omarchy/plugins/tornikegomareli.spaces ]] || bad "uninstall deleted third-party tornikegomareli.spaces"
+[[ -f $HOME/.cache/spaces-favicons/example.ico ]] || bad "uninstall deleted ~/.cache/spaces-favicons"
+ok "--uninstall removes orbital helper and preserves external spaces + favicon cache"
+export HOME="$SAVED_HOME"
 
 echo "ALL PASSED"
