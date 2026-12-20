@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Adaptive overview toggle helper for optional external Hyprtasking plugin.
+#
+# Usage:
+#   orbital-hyprtasking [auto|grid|linear]
+#   orbital-hyprtasking --layout <auto|grid|linear>
+#   orbital-hyprtasking --print-layout [auto|grid|linear]
+#   orbital-hyprtasking --status
+#   orbital-hyprtasking -h | --help
+#
+# Behaviour:
+#   - In 'auto' mode, inspects the monitor under the cursor (resolution, scale,
+#     rotation transform, and occupied normal workspaces):
+#       * Narrow or scaled displays (mitigating upstream #152) fall back to 'grid'.
+#       * Occupied normal workspaces <= threshold (default 4) use 'linear'.
+#       * Above threshold uses 'grid'.
+#   - Applies plugin:hyprtasking:layout BEFORE calling toggle("cursor") so
+#     close_overview_on_reload=1 never closes a freshly opened view, and
+#     toggle("cursor") avoids multi-monitor workspace migration (#85).
+set -euo pipefail
+
+readonly STATE_FILE="${ORBITAL_HYPRTASKING_STATE:-${HOME:-}/.local/state/omarchy/orbital-hyprtasking.json}"
+readonly MIN_LOGICAL_WIDTH="${ORBITAL_HYPRTASKING_MIN_LOGICAL_WIDTH:-1440}"
+readonly SCALED_MIN_LOGICAL_WIDTH="${ORBITAL_HYPRTASKING_SCALED_MIN_LOGICAL_WIDTH:-1600}"
+readonly LINEAR_THRESHOLD="${ORBITAL_HYPRTASKING_LINEAR_THRESHOLD:-4}"
+
+MODE=""
+PRINT_LAYOUT=0
+STATUS_ONLY=0
+
+usage() {
+  awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0"
+}
+
+die_usage() {
+  echo "orbital-hyprtasking: $*" >&2
+  usage >&2
+  exit 2
+}
+
+validate_mode() {
+  case "$1" in
+    auto|grid|linear) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+read_state_layout() {
+  if [[ -r $STATE_FILE ]]; then
+    local val
+    val="$(jq -r '.layout // empty' "$STATE_FILE" 2>/dev/null || true)"
+    if validate_mode "$val"; then
+      printf '%s\n' "$val"
+      return 0
+    fi
+  fi
+  printf 'auto\n'
+}
+
+parse_args() {
+  while (($# > 0)); do
+    case "$1" in
+      --layout)
+        (($# >= 2)) || die_usage "--layout requires an argument"
+        validate_mode "$2" || die_usage "invalid layout '$2' (expected auto|grid|linear)"
+        MODE="$2"
+        shift 2
+        ;;
+      --print-layout)
+        PRINT_LAYOUT=1
+        shift
+        ;;
+      --status)
+        STATUS_ONLY=1
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      -*)
+        die_usage "unknown option '$1'"
+        ;;
+      *)
+        if [[ -n $MODE ]]; then
+          die_usage "unexpected extra argument '$1'"
+        fi
+        validate_mode "$1" || die_usage "invalid mode '$1' (expected auto|grid|linear)"
+        MODE="$1"
+        shift
+        ;;
+    esac
+  done
+
+  if [[ -z $MODE ]]; then
+    MODE="$(read_state_layout)"
+  fi
+}
+
+# Inspect cursor monitor metrics and compute adaptive decision as compact JSON:
+# {"monitorId":0,"monitorName":"...","logicalWidth":1920,"scale":1,"occupied":3,"layout":"linear"}
+compute_decision_json() {
+  local mode="$1"
+  local monitors_json workspaces_json cursor_json
+
+  monitors_json="$(hyprctl -j monitors 2>/dev/null || true)"
+  if [[ -z $monitors_json ]] || ! jq -e 'type == "array" and length > 0' <<<"$monitors_json" >/dev/null 2>&1; then
+    local fallback_layout="grid"
+    [[ $mode == "linear" ]] && fallback_layout="linear"
+    jq -nc --arg layout "$fallback_layout" --arg mode "$mode" \
+      '{mode:$mode,monitorId:null,monitorName:"",logicalWidth:0,scale:1,occupied:0,layout:$layout}'
+    return 0
+  fi
+
+  cursor_json="$(hyprctl -j cursorpos 2>/dev/null || echo 'null')"
+  if ! jq -e 'type == "object" and (.x | type == "number") and (.y | type == "number")' <<<"$cursor_json" >/dev/null 2>&1; then
+    cursor_json='null'
+  fi
+
+  workspaces_json="$(hyprctl -j workspaces 2>/dev/null || echo '[]')"
+  if ! jq -e 'type == "array"' <<<"$workspaces_json" >/dev/null 2>&1; then
+    workspaces_json='[]'
+  fi
+
+  jq -nc \
+    --arg mode "$mode" \
+    --argjson monitors "$monitors_json" \
+    --argjson cursor "$cursor_json" \
+    --argjson workspaces "$workspaces_json" \
+    --argjson min_w "$MIN_LOGICAL_WIDTH" \
+    --argjson scaled_min_w "$SCALED_MIN_LOGICAL_WIDTH" \
+    --argjson threshold "$LINEAR_THRESHOLD" '
+    def logical_dims($m):
+      (($m.scale // 1) | if (. | type) == "number" and . > 0 then . else 1 end) as $s
+      | (($m.transform // 0) % 2 == 1) as $rot
+      | (if $rot then ($m.height // 0) else ($m.width // 0) end) as $rw
+      | (if $rot then ($m.width // 0) else ($m.height // 0) end) as $rh
+      | { w: ($rw / $s), h: ($rh / $s), s: $s };
+
+    def pick_monitor:
+      if $cursor != null then
+        ([ $monitors[]
+           | . as $m
+           | logical_dims($m) as $d
+           | select(
+               $cursor.x >= ($m.x // 0)
+               and $cursor.x < (($m.x // 0) + $d.w)
+               and $cursor.y >= ($m.y // 0)
+               and $cursor.y < (($m.y // 0) + $d.h)
+             )
+         ][0]) // ([ $monitors[] | select(.focused == true) ][0]) // $monitors[0]
+      else
+        ([ $monitors[] | select(.focused == true) ][0]) // $monitors[0]
+      end;
+
+    pick_monitor as $mon
+    | logical_dims($mon) as $dims
+    | ([ $workspaces[]
+         | select(
+             .monitorID == $mon.id
+             and ((.windows // 0) > 0)
+             and ((.id | type) == "number")
+             and (.id > 0)
+             and (((.name // "") | startswith("special:")) | not)
+           )
+       ] | length) as $occupied
+    | (if $mode == "grid" then "grid"
+       elif $mode == "linear" then "linear"
+       elif ($dims.w < $min_w) then "grid"
+       elif ($dims.s >= 1.5 and $dims.w < $scaled_min_w) then "grid"
+       elif ($occupied <= $threshold) then "linear"
+       else "grid"
+       end) as $chosen
+    | {
+        mode: $mode,
+        monitorId: $mon.id,
+        monitorName: ($mon.name // ""),
+        logicalWidth: (($dims.w * 100 | round) / 100),
+        scale: $dims.s,
+        occupied: $occupied,
+        layout: $chosen
+      }
+  '
+}
+
+plugin_loaded() {
+  hyprctl eval 'if not (hl and hl.plugin and hl.plugin.hyprtasking) then error("not loaded") end' >/dev/null 2>&1
+}
+
+current_plugin_layout() {
+  local opt_json
+  opt_json="$(hyprctl -j getoption plugin:hyprtasking:layout 2>/dev/null || true)"
+  if [[ -n $opt_json ]]; then
+    jq -r '.str // empty' <<<"$opt_json" 2>/dev/null || true
+  fi
+}
+
+apply_layout_and_toggle() {
+  local chosen="$1"
+  local current
+
+  current="$(current_plugin_layout)"
+  if [[ $current != "$chosen" ]]; then
+    hyprctl keyword plugin:hyprtasking:layout "$chosen" >/dev/null
+  fi
+
+  hyprctl eval 'if not (hl and hl.plugin and hl.plugin.hyprtasking) then error("hyprtasking plugin is not loaded") end; hl.plugin.hyprtasking.toggle("cursor")' >/dev/null
+}
+
+main() {
+  parse_args "$@"
+
+  local decision chosen
+  decision="$(compute_decision_json "$MODE")"
+  chosen="$(jq -r '.layout' <<<"$decision")"
+
+  if ((PRINT_LAYOUT)); then
+    printf '%s\n' "$chosen"
+    exit 0
+  fi
+
+  if ((STATUS_ONLY)); then
+    local loaded=false
+    if plugin_loaded; then
+      loaded=true
+    fi
+    jq -c --argjson loaded "$loaded" '. + {pluginLoaded: $loaded}' <<<"$decision"
+    exit 0
+  fi
+
+  apply_layout_and_toggle "$chosen"
+}
+
+main "$@"
