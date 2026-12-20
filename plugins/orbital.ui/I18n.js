@@ -48,4 +48,14 @@ var pt = {
   "now": "agora", "minute": "minuto", "minutes": "minutos",
   "hour": "hora", "hours": "horas", "day": "dia", "days": "dias",
   "week": "semana", "weeks": "semanas", "ago": "atrás",
+  // Settings
+  "Workspaces widget": "Widget de workspaces",
+  "Orbital Workspaces": "Orbital Workspaces",
+  "Built-in default": "Padrão integrado",
+  "Omarchy Spaces (third-party)": "Omarchy Spaces (terceiros)",
+  "Optional external addon (tornikegomareli.spaces)": "Addon externo opcional (tornikegomareli.spaces)",
+  "Not installed — install externally with the command below": "Não instalado — instale externamente com o comando abaixo",
+  "External third-party plugin (not bundled):": "Plugin externo de terceiros (não incluído):",
+  "Copy": "Copiar",
+  "External install command copied.": "Comando de instalação externo copiado.",
 }

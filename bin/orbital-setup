@@ -126,19 +126,94 @@ sec_bar_position() {
   run_quiet omarchy bar position "$pos" && mark_dirty
 }
 
+wp_helper() {
+  local c
+  for c in "$REPO/bin/orbital-workspace-provider" "$HOME/.local/bin/orbital-workspace-provider"; do
+    if [[ -x $c ]]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done
+  command -v orbital-workspace-provider 2>/dev/null || return 1
+}
+
+spaces_installed() {
+  if command -v omarchy >/dev/null 2>&1; then
+    local catalog
+    catalog="$(omarchy plugin catalog 2>/dev/null || true)"
+    if [[ -n $catalog ]] && command -v jq >/dev/null 2>&1; then
+      jq -e 'any(.[]; .id == "tornikegomareli.spaces")' <<<"$catalog" >/dev/null 2>&1
+      return $?
+    fi
+  fi
+  [[ -f "$PLUGINS/tornikegomareli.spaces/manifest.json" ]]
+}
+
+current_workspace_provider() {
+  local helper
+  helper="$(wp_helper 2>/dev/null || true)"
+  if [[ -n $helper ]]; then
+    "$helper" --status 2>/dev/null || echo "none"
+  else
+    echo "none"
+  fi
+}
+
+sec_workspace_provider() {
+  local helper active spaces_ok=0 spaces_label
+  helper="$(wp_helper 2>/dev/null || true)"
+  active="$(current_workspace_provider)"
+  if spaces_installed; then
+    spaces_ok=1
+    spaces_label="Omarchy Spaces (third-party)"
+  else
+    spaces_label="Omarchy Spaces (third-party, not installed)"
+  fi
+  menu "Workspaces widget (now: $active)" \
+    "Orbital Workspaces (built-in default)" \
+    "$spaces_label" || return 0
+  (( QUIT || BACK )) && return 0
+  if (( CHOICE == 1 && ! spaces_ok )); then
+    draw_clear
+    printf 'tornikegomareli.spaces is not installed.\n'
+    printf 'Install the optional third-party addon manually with:\n'
+    printf '  omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces\n'
+    printf '\nPress Enter to go back.\n'
+    read_key >/dev/null
+    return 0
+  fi
+  [[ -n $helper ]] || return 0
+  local target="orbital.workspaces"
+  (( CHOICE == 1 )) && target="tornikegomareli.spaces"
+  if ! run_quiet "$helper" "$target"; then
+    draw_clear
+    printf 'Could not switch workspace provider to %s.\n' "$target"
+    printf 'If tornikegomareli.spaces is missing, install it manually with:\n'
+    printf '  omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces\n'
+    printf '\nPress Enter to go back.\n'
+    read_key >/dev/null
+  fi
+}
+
 sec_widgets() {
-  local lock="unknown"
+  local lock="unknown" wp="unknown"
   [[ -f $LOCKFILE && $(cat "$LOCKFILE" 2>/dev/null) == "0" ]] && lock="unlocked" || lock="locked"
-  menu "Widgets (now: $lock)" "Lock/Unlock widgets" "Divider on/off" || return 0
+  wp="$(current_workspace_provider)"
+  menu "Widgets (now: $lock, workspaces: $wp)" \
+    "Lock/Unlock widgets" \
+    "Divider on/off" \
+    "Workspaces widget" || return 0
   (( QUIT || BACK )) && return 0
   if (( CHOICE == 0 )); then
     run_quiet "$LOCKER" --toggle
-  else
+  elif (( CHOICE == 1 )); then
     if omarchy plugin list 2>/dev/null | grep -qE '^orbital.divider +enabled'; then
       run_quiet omarchy plugin disable orbital.divider && mark_dirty
     else
       run_quiet omarchy plugin enable orbital.divider --section right && mark_dirty
     fi
+  else
+    sec_workspace_provider
   fi
 }
 

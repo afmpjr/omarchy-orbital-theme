@@ -45,6 +45,11 @@ Item {
   property bool pResetPins: false
   property bool pPinsBackup: false
   property bool confirmResetPins: false
+  readonly property string spacesInstallCmd: "omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces"
+  property string pWorkspaceProvider: "orbital.workspaces"
+  property bool pSpacesInstalled: false
+
+  function tr(s) { return OrbitalUi.OrbitalI18n.t(s) }
 
   readonly property var sections: [
     { id: "accent", label: "Accent", icon: "preferences-desktop-appearance-symbolic" },
@@ -168,6 +173,7 @@ Item {
         break
       case "gaps": root.pGaps = value; break
       case "shortcuts": root.pShortcutStyle = value; break
+      case "workspace-provider": root.pWorkspaceProvider = value; break
       case "reset-pins": root.pResetPins = value === "true"; break
       case "restore-pins": break // no local option state; the change script restores the file
     }
@@ -193,6 +199,11 @@ Item {
   function applyCustomHex(hex) {
     if (!/^[0-9a-fA-F]{6}$/.test(hex)) { root.statusText = "Enter six hexadecimal digits."; return }
     root.setPreference("accent", "#" + hex)
+  }
+
+  function copySpacesCommand() {
+    Quickshell.execDetached(["wl-copy", "--", root.spacesInstallCmd])
+    root.statusText = root.tr("External install command copied.")
   }
 
   function reloadHyprland() {
@@ -227,6 +238,8 @@ Item {
         root.pWallpaper = String(state.wallpaper || "")
         root.pGaps = String(state.gaps)
         root.pShortcutStyle = String(state.shortcutStyle || (state.windowsKeys ? "windows" : "default"))
+        root.pWorkspaceProvider = String(state.workspaceProvider || "orbital.workspaces")
+        root.pSpacesInstalled = state.spacesInstalled === true
         root.pAvatarMode = "keep"
         root.pAvatarPath = ""
         root.pResetPins = false
@@ -397,6 +410,7 @@ Item {
     width: parent ? parent.width : 0
     height: optSub.visible ? Style.space(52) : Style.space(38)
     radius: Style.space(8)
+    opacity: optRow.enabled ? 1 : 0.45
     color: optRow.selected
       ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.16)
       : (optMouse.containsMouse
@@ -850,6 +864,106 @@ Item {
                   isSwitch: true
                   switchOn: root.pDivider
                   onActivated: root.setPreference("divider", root.pDivider ? "false" : "true")
+                }
+                SectionTitle { label: root.tr("Workspaces widget") }
+                OptionRow {
+                  label: root.tr("Orbital Workspaces")
+                  sub: root.tr("Built-in default")
+                  selected: root.pWorkspaceProvider === "orbital.workspaces"
+                  onActivated: if (root.pWorkspaceProvider !== "orbital.workspaces") root.setPreference("workspace-provider", "orbital.workspaces")
+                }
+                OptionRow {
+                  enabled: root.pSpacesInstalled
+                  label: root.tr("Omarchy Spaces (third-party)")
+                  sub: root.pSpacesInstalled
+                    ? root.tr("Optional external addon (tornikegomareli.spaces)")
+                    : root.tr("Not installed — install externally with the command below")
+                  selected: root.pWorkspaceProvider === "tornikegomareli.spaces"
+                  onActivated: if (root.pSpacesInstalled && root.pWorkspaceProvider !== "tornikegomareli.spaces") root.setPreference("workspace-provider", "tornikegomareli.spaces")
+                }
+                Rectangle {
+                  visible: !root.pSpacesInstalled
+                  width: parent.width
+                  height: Math.max(Style.space(62), noticeCol.implicitHeight + Style.space(16))
+                  radius: Style.space(8)
+                  color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.06)
+                  border.width: 1
+                  border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.16)
+                  Row {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: Style.space(10)
+                    anchors.rightMargin: Style.space(10)
+                    spacing: Style.space(8)
+                    Column {
+                      id: noticeCol
+                      width: parent.width - copySpacesBtn.width - parent.spacing
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: Style.space(2)
+                      Text {
+                        width: parent.width
+                        text: root.tr("External third-party plugin (not bundled):")
+                        textFormat: Text.PlainText
+                        color: root.foreground
+                        opacity: 0.75
+                        font.family: root.fontFamily
+                        font.pixelSize: Math.max(7, Style.font.bodySmall - 2)
+                        elide: Text.ElideRight
+                      }
+                      TextEdit {
+                        width: parent.width
+                        text: root.spacesInstallCmd
+                        readOnly: true
+                        selectByMouse: true
+                        color: Color.accent
+                        font.family: root.fontFamily
+                        font.pixelSize: Math.max(7, Style.font.bodySmall - 3)
+                        wrapMode: TextEdit.WrapAnywhere
+                      }
+                    }
+                    Rectangle {
+                      id: copySpacesBtn
+                      readonly property bool keyboardTarget: true
+                      activeFocusOnTab: true
+                      width: Style.space(66)
+                      height: Style.space(28)
+                      radius: Style.space(6)
+                      anchors.verticalCenter: parent.verticalCenter
+                      color: copySpacesMouse.containsMouse
+                        ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.22)
+                        : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.1)
+                      border.width: copySpacesBtn.activeFocus ? 2 : 1
+                      border.color: copySpacesBtn.activeFocus ? Color.accent : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.25)
+                      Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Escape) {
+                          root.close()
+                          event.accepted = true
+                        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                          root.moveKeyboardFocus(copySpacesBtn, event.key === Qt.Key_Down)
+                          event.accepted = true
+                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                          root.copySpacesCommand()
+                          event.accepted = true
+                        }
+                      }
+                      Text {
+                        anchors.centerIn: parent
+                        text: root.tr("Copy")
+                        textFormat: Text.PlainText
+                        color: root.foreground
+                        font.family: root.fontFamily
+                        font.pixelSize: Math.max(7, Style.font.bodySmall - 2)
+                      }
+                      MouseArea {
+                        id: copySpacesMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.copySpacesCommand()
+                      }
+                    }
+                  }
                 }
               }
             }

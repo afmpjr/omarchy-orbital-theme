@@ -116,6 +116,17 @@ case "$key" in
     [[ -f $pins.bak ]] || fail "no saved pins to restore"
     cp -a "$pins.bak" "$pins" || fail "could not restore the saved pins"
     ;;
+  workspace-provider)
+    [[ $value =~ ^(orbital\.workspaces|tornikegomareli\.spaces)$ ]] || fail "invalid workspace provider"
+    wp_helper="$home/.local/bin/orbital-workspace-provider"
+    if [[ ! -x $wp_helper ]]; then
+      wp_helper="$(command -v orbital-workspace-provider 2>/dev/null || true)"
+    fi
+    [[ -n $wp_helper && -x $wp_helper ]] || fail "orbital-workspace-provider helper not found"
+    wp_helper="$(readlink -f "$wp_helper")"
+    [[ -x $wp_helper ]] || fail "orbital-workspace-provider helper not executable"
+    "$wp_helper" --detached "$value" >/dev/null
+    ;;
   *) fail "unknown setting: $key" ;;
 esac
 
