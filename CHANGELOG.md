@@ -4,6 +4,7 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Fix `orbital.doctor` floating terminal buttons ("Show failed services", "Open report", and custom memory commands with `;` or quotes) opening an empty terminal: `runTerminalCommand` now single-quotes the command via `Model.floatingTerminalCommand` so `bar.run` (`bash -lc`) passes it as one intact argument to `omarchy-launch-floating-terminal-with-presentation`.
 - Fix orbital.tray ignoring quickAccess, pinned and hidden when the shell passes native QML sequences (`V4Sequence` /
   `QVariantList` proxies from `shell.json` `bar.layout` `Repeater` `modelData` and `property var`, where `Array.isArray()` returns
   `false`). Added array-like normalisation helpers (`isArrayLike`, `toArray`, `asArray`, `clonePlainValue`) in `TrayModel.js` and

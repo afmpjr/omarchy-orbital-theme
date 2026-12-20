@@ -507,11 +507,13 @@ Panel {
 
   // Safe terminal command execution (TTY required, zero direct UI cleanups)
   function runTerminalCommand(commandString) {
+    var cmd = String(commandString === null || commandString === undefined ? "" : commandString).trim()
+    if (!cmd) return
     root.close()
     if (root.bar && typeof root.bar.run === "function") {
-      root.bar.run("omarchy-launch-floating-terminal-with-presentation " + commandString)
+      root.bar.run(Model.floatingTerminalCommand(cmd))
     } else {
-      runnerProc.command = ["foot", "-e", "bash", "-c", commandString]
+      runnerProc.command = ["foot", "-e", "bash", "-c", cmd]
       runnerProc.running = false
       runnerProc.running = true
     }
