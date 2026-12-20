@@ -13,6 +13,7 @@
 #           (--windows-keys adds Windows-style shortcuts, opt-in and never part of --full; see hypr/orbital-keys-windows.lua),
 #           (--keep-bar keeps the bar you already use instead of switching to orbital.floating-bar),
 #           (--migrate-bar moves a leftover orbital.bar (removed from the theme) to orbital.floating-bar),
+#           (--workspaces orbital|spaces chooses the workspace widget: built-in orbital.workspaces or external tornikegomareli.spaces),
 #           4-finger touchpad swipe switches workspaces (--no-gestures skips it),
 #           frees Ctrl+Enter in Ghostty (--fix-terminal-shortcuts does only that), 8/12 window gaps, text size 10, keyboard layout widget + Alt+Shift and default dock pins. Your shell.json is backed up first.
 #
@@ -59,15 +60,19 @@ BAR_IDS=(orbital.floating-bar)
 # Removed from the theme (superseded by orbital.floating-bar). Only ever met as a leftover of an
 # older install: warned about on upgrade, and removed by --uninstall.
 REMOVED_BAR_ID="orbital.bar"
+SPACES_ID="tornikegomareli.spaces"
+SPACES_REPO_URL="https://github.com/tornikegomareli/omarchy-spaces"
 WIZARD_ASKED_BAR=0
 
 DRY=0 RESTART=1 BAR=0 UNINSTALL=0 FULL=0 APPLY_LAYOUT=0 KBLAYOUTS='' LAUNCHER_KEY=1 ALT_SHIFT=1 GESTURES=1 KEEP_BAR=0 MIGRATE_BAR=0 WINDOWS_KEYS=0 REFRESH_THEME=0 THEME_TARGET='' TERM_FIX=0 ACTIVATE_THEME=0 DOCTOR=1
+WORKSPACES_ARG='' WS_PROVIDER='orbital.workspaces' WS_FALLBACK=0
 while (( $# )); do
   a=$1; shift
   case $a in
     --dry-run) DRY=1 ;; --no-restart) RESTART=0 ;; --bar-widgets) BAR=1 ;; --full) FULL=1; BAR=1; APPLY_LAYOUT=1 ;;
     --no-launcher-key) LAUNCHER_KEY=0 ;; --no-alt-shift) ALT_SHIFT=0 ;; --no-gestures) GESTURES=0 ;; --keep-bar) KEEP_BAR=1 ;; --migrate-bar) MIGRATE_BAR=1 ;; --windows-keys) WINDOWS_KEYS=1 ;; --refresh-theme) REFRESH_THEME=1 ;;
     --doctor) DOCTOR=1 ;; --no-doctor) DOCTOR=0 ;;
+    --workspaces) WORKSPACES_ARG="${1:?--workspaces needs orbital or spaces}"; shift ;;
     --theme-dir) THEME_TARGET="${1:?--theme-dir needs a folder}"; shift ;; --fix-terminal-shortcuts) TERM_FIX=1 ;;
     --keyboard-layouts) KBLAYOUTS="${1:?--keyboard-layouts needs a list, e.g. us,br}"; shift ;; --uninstall) UNINSTALL=1 ;;
     --setup) exec "$REPO/bin/orbital-setup" ;;
@@ -76,6 +81,14 @@ while (( $# )); do
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
+
+if [[ -n $WORKSPACES_ARG ]]; then
+  case "$WORKSPACES_ARG" in
+    orbital|orbital.workspaces) WORKSPACES_ARG="orbital.workspaces" ;;
+    spaces|tornikegomareli.spaces) WORKSPACES_ARG="$SPACES_ID" ;;
+    *) echo "invalid --workspaces value: $WORKSPACES_ARG (expected orbital or spaces)" >&2; exit 2 ;;
+  esac
+fi
 
 say() { echo "==> $*"; }
 nap() { [[ ${ORBITAL_INSTALL_NO_WAIT:-} == 1 ]] || sleep "$1"; }  # tests skip the waits
@@ -510,6 +523,8 @@ uninstall() {
   run rm -f "$HOME/.local/state/omarchy/orbital-widgets-lock"
   run rm -f "$HOME/.local/share/applications/orbital-settings.desktop"
   run rm -f "$HOME/.local/bin/orbital-audio"
+  run rm -f "$HOME/.local/bin/orbital-workspace-provider"
+  # Never delete external third-party tornikegomareli.spaces or ~/.cache/spaces-favicons.
   # Complete removal: switch themes, drop the Orbital copy, put shell.json back.
   if [[ -d $THEME_DIR ]] || omarchy theme list 2>/dev/null | grep -qi '^orbital$'; then
     local replacement=""
@@ -610,28 +625,76 @@ migrate_notification_bell() {
   fi
 }
 
+spaces_installed() {
+  have_omarchy && omarchy plugin catalog 2>/dev/null | jq -e --arg id "$SPACES_ID" 'any(.[]; .id == $id)' >/dev/null 2>&1
+}
+shell_workspace_provider() {
+  [[ -f $SJ ]] || { echo "none"; return 0; }
+  jq -r --arg spaces "$SPACES_ID" --arg orbital "orbital.workspaces" --arg omarchy "omarchy.workspaces" '
+    (.disabledPlugins // []) as $dis |
+    ([.bar.layout[]?[]?.id] | map(select(. as $id | ($dis | index($id)) == null))) as $active |
+    if ($active | index($spaces)) != null then $spaces
+    elif ($active | index($orbital)) != null then $orbital
+    elif ($active | index($omarchy)) != null then $omarchy
+    else "none"
+    end
+  ' "$SJ" 2>/dev/null || echo "none"
+}
+shell_uses_spaces() {
+  [[ $(shell_workspace_provider) == "$SPACES_ID" ]]
+}
+resolve_workspace_provider() {
+  WS_FALLBACK=0
+  if [[ -n $WORKSPACES_ARG ]]; then
+    if [[ $WORKSPACES_ARG == "$SPACES_ID" ]]; then
+      if ! spaces_installed; then
+        problem "$SPACES_ID is not installed. Install the optional third-party addon manually with: omarchy plugin add $SPACES_REPO_URL"
+        return 1
+      fi
+      WS_PROVIDER="$SPACES_ID"
+    else
+      WS_PROVIDER="orbital.workspaces"
+    fi
+    return 0
+  fi
+  if shell_uses_spaces; then
+    if spaces_installed; then
+      WS_PROVIDER="$SPACES_ID"
+    else
+      WS_PROVIDER="orbital.workspaces"
+      WS_FALLBACK=1
+      warn "$SPACES_ID is configured in $SJ but is no longer installed; falling back to orbital.workspaces"
+    fi
+  else
+    WS_PROVIDER="orbital.workspaces"
+  fi
+}
+
 full_shell_json() {
   say "Orbital bar and layout in shell.json"
-  local sj="$SJ" tmp
+  local sj="$SJ" ws_provider="${1:-$WS_PROVIDER}" real_sj tmp
   ensure_dir "$CFG/omarchy" || { problem "could not create $CFG/omarchy"; return 1; }
   if [[ ! -f $sj ]]; then
     run cp "${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json" "$sj" || { problem "could not create $sj from Omarchy's defaults"; return 1; }
   fi
   run cp "$sj" "$sj.bak-orbital-$STAMP"
   if (( DRY )); then return 0; fi
-  tmp="$(mktemp)"
+  real_sj="$(readlink -f "$sj")"
+  tmp="$(mktemp "$(dirname "$real_sj")/.shell.json.tmp.XXXXXX")"
   if ! jq --argjson keep "$( (( KEEP_BAR )) && echo true || echo false )" \
           --argjson bell "$( bell_present && echo true || echo false )" \
           --argjson doc "$( (( DOCTOR )) && doctor_present && echo true || echo false )" \
+          --arg wsid "$ws_provider" --arg spacesid "$SPACES_ID" \
           --arg bellid "$NOTIF_ID" --arg docid "$DOCTOR_ID" --arg legacyid "$LEGACY_NOTIF_ID" '
       .bar = (.bar // {}) |
       (if $keep then . else
         .bar.id = "orbital.floating-bar" | .bar.position = "bottom" | .bar.transparent = false |
         .bar.cornerRadius = 10 | .bar.floatGapScale = 0.5 end) |
-      .bar.centerAnchor = "orbital.workspaces" |
+      .bar.centerAnchor = $wsid |
       (.bar.layout // {}) as $l |
       ([($l.left // [])[], ($l.centerBegin // [])[], ($l.center // [])[], ($l.centerEnd // [])[], ($l.right // [])[], ($l.tray // [])[]]) as $all |
       ($l.right // []) as $right |
+      (($all | map(select(.id == $wsid)) | .[0]) // {id: $wsid}) as $ws |
       (($all | map(select(.id == "orbital.tray" or .id == "omarchy.tray")) | .[0]) // {id: "orbital.tray"}) as $raw_tray |
       (($all | map(select(.id == "omarchy.elsewhen")) | .[0]) // null) as $elsewhen |
       ($raw_tray
@@ -663,7 +726,7 @@ full_shell_json() {
       ))) as $extra_right |
       .bar.layout = {
         left:        [{id: "orbital.dock"}],
-        center:      [{id: "orbital.workspaces"}],
+        center:      [$ws],
         centerBegin: [],
         centerEnd:   [],
         tray:        [],
@@ -675,13 +738,24 @@ full_shell_json() {
           + (if $doc then [{id: $docid}] else [] end)
           + (if $bell then [{id: $bellid}] else [] end)
         )
-      }
-    ' "$sj" > "$tmp"; then
+      } |
+      (
+        ((.disabledPlugins // []) | map(select(. != $spacesid and . != "orbital.workspaces" and . != "omarchy.workspaces"))) +
+        (if $wsid == $spacesid then ["omarchy.workspaces"] else [] end)
+      ) as $new_disabled |
+      (if ($new_disabled | length) > 0 then .disabledPlugins = ($new_disabled | unique)
+       else del(.disabledPlugins) end) |
+      (if (.cloneSourceRestores? | type) == "object" then
+         .cloneSourceRestores |= del(.["orbital.workspaces"]) |
+         if (.cloneSourceRestores | length) == 0 then del(.cloneSourceRestores) else . end
+       else . end)
+    ' "$real_sj" > "$tmp"; then
     problem "could not write the bar layout into $sj (jq failed; is the file valid JSON?)"
     rm -f "$tmp"; return 1
   fi
   jq -e . "$tmp" >/dev/null 2>&1 || { problem "the bar layout written to $sj is not valid JSON"; rm -f "$tmp"; return 1; }
-  cat "$tmp" > "$sj"; rm -f "$tmp"
+  chmod --reference="$real_sj" "$tmp" 2>/dev/null || chmod 0644 "$tmp"
+  mv -f "$tmp" "$real_sj"
 }
 
 # Alt+Shift switches layouts (xkb grp:alt_shift_toggle). Uses the layouts you already have in
@@ -849,6 +923,7 @@ checks() {
     fi
   done
   for f in hypr/orbital.lua hypr/orbital-keys-windows.lua systemd/orbital.conf .omarchy-theme.yml \
+           bin/orbital-workspace-provider \
            plugins/orbital.workspaces/orbital-workspace-swap \
            plugins/orbital.doctor/usage-snapshot.py plugins/orbital.doctor/scripts/usage-terminate.py \
            plugins/orbital.doctor/omarchy-agent-doctor.sh plugins/orbital.doctor/omarchy-doctor-view.sh \
@@ -885,6 +960,7 @@ checks() {
   if have_omarchy && ! wait_shell; then
     problem "the Omarchy shell is not answering ('omarchy plugin list' failed); start it and run this again"
   fi
+  resolve_workspace_provider || true
   (( ${#PROBLEMS[@]} == 0 ))
 }
 
@@ -1046,7 +1122,7 @@ apply_shell_json() {
   if (( FULL || APPLY_LAYOUT )); then
     ensure_notification_bell
     if (( ! DRY )); then stop_shell; fi   # the shell rewrites shell.json from memory when it exits
-    full_shell_json || return 1
+    full_shell_json "$WS_PROVIDER" || return 1
     if (( ! DRY )); then restart_shell_wait; fi
   fi
   (( DRY )) || omarchy-shell shell rescanPlugins >/dev/null 2>&1 || warn "the plugin rescan did not answer; continuing"
@@ -1150,7 +1226,17 @@ apply_enable() {
     fi
     echo "    disabled the removed bar: $REMOVED_BAR_ID"
   fi
-  (( BAR )) || return 0
+  if (( ! BAR )); then
+    if [[ -n $WORKSPACES_ARG ]] || (( WS_FALLBACK )); then
+      if (( DRY )); then
+        echo "    [dry-run] switch workspace provider to $WS_PROVIDER"
+      else
+        "$REPO/bin/orbital-workspace-provider" "$WS_PROVIDER" \
+          || { problem "could not switch workspace provider to $WS_PROVIDER"; return 1; }
+      fi
+    fi
+    return 0
+  fi
   if (( FULL || APPLY_LAYOUT )); then
     for id in "${CLONED_WIDGETS[@]}"; do
       enable_verified "$id" || return 1
@@ -1159,12 +1245,29 @@ apply_enable() {
     return 0
   fi
   if (( DRY )); then
-    for w in "${WIDGETS[@]}" "${EXTRA_WIDGETS[@]}"; do echo "    [dry-run] place ${w%%:*} in the bar (${w##*:})"; done
+    for w in "${WIDGETS[@]}" "${EXTRA_WIDGETS[@]}"; do
+      if [[ ${w%%:*} == orbital.workspaces ]]; then
+        echo "    [dry-run] place $WS_PROVIDER in the bar (${w##*:})"
+      else
+        echo "    [dry-run] place ${w%%:*} in the bar (${w##*:})"
+      fi
+    done
     for id in "${CLONED_WIDGETS[@]}"; do echo "    [dry-run] place $id in the bar (right)"; done
     (( DOCTOR )) && doctor_present && echo "    [dry-run] place $DOCTOR_ID in the bar (right)"
     return 0
   fi
-  for w in "${WIDGETS[@]}"; do place_verified "${w%%:*}" "${w##*:}" || return 1; done
+  for w in "${WIDGETS[@]}"; do
+    if [[ ${w%%:*} == orbital.workspaces ]]; then
+      if [[ $WS_PROVIDER == "$SPACES_ID" ]] || (( WS_FALLBACK )) || [[ -n $WORKSPACES_ARG ]] || shell_uses_spaces; then
+        "$REPO/bin/orbital-workspace-provider" "$WS_PROVIDER" \
+          || { problem "could not switch workspace provider to $WS_PROVIDER"; return 1; }
+      else
+        place_verified "${w%%:*}" "${w##*:}" || return 1
+      fi
+    else
+      place_verified "${w%%:*}" "${w##*:}" || return 1
+    fi
+  done
   for id in "${EXTRA_WIDGETS[@]}" "${CLONED_WIDGETS[@]}"; do place_verified "$id" right || return 1; done
   if (( DOCTOR )) && doctor_present; then
     place_verified "$DOCTOR_ID" right || return 1
@@ -1241,12 +1344,28 @@ install_audio_controller() {
   chmod +x "$dst" || true
 }
 
+install_workspace_provider() {
+  local src="$REPO/bin/orbital-workspace-provider"
+  local dst="$HOME/.local/bin/orbital-workspace-provider"
+  [[ -f $src ]] || return 0
+  say "Workspace provider helper ($dst)"
+  if (( DRY )); then
+    echo "    [dry-run] install $src -> $dst"
+    return 0
+  fi
+  ensure_dir "$HOME/.local/bin" || { problem "could not create $HOME/.local/bin"; return 1; }
+  snapshot "$dst"
+  cp "$src" "$dst" || { problem "could not install orbital-workspace-provider"; return 1; }
+  chmod +x "$dst" || true
+}
+
 apply_extras() {
   if (( FULL )); then full_setup || return 1; elif (( TERM_FIX )); then terminal_shortcuts || return 1; fi
   windows_keys_setup || return 1
   widgets_lock_setup || return 1
   install_settings_desktop || return 1
   install_audio_controller || return 1
+  install_workspace_provider || return 1
   (( DRY )) || hyprctl reload >/dev/null 2>&1 || warn "'hyprctl reload' did not answer; the new glass/borders load on the next Hyprland reload"
 }
 
@@ -1255,7 +1374,7 @@ apply_extras() {
 # promises is actually there. Anything missing means rollback, not a warning.
 # ---------------------------------------------------------------------------------------------
 verify_all() {
-  local list id w
+  local list id w ws_provider="${1:-$WS_PROVIDER}"
   say "Verifying the installation"
   (( DRY )) && { echo "    [dry-run] would verify: plugins enabled, bar in use, widgets placed, no dangling require"; return 0; }
   trip verify && { problem "verification failed (simulated failure)"; return 1; }
@@ -1266,12 +1385,24 @@ verify_all() {
   # must verify cleanly without them.
   local try missing
   local -a need=("${OVERLAYS[@]}" "${LOCKSCREEN[@]}")
-  (( BAR )) && need+=("${EXTRA_WIDGETS[@]}" "${WIDGETS[@]%%:*}" "${CLONED_WIDGETS[@]}")
+  if (( BAR )); then
+    need+=("${EXTRA_WIDGETS[@]}" "${CLONED_WIDGETS[@]}")
+    for w in "${WIDGETS[@]}"; do
+      id="${w%%:*}"
+      if [[ $id == orbital.workspaces ]]; then
+        need+=("$ws_provider")
+      else
+        need+=("$id")
+      fi
+    done
+  elif [[ -n $WORKSPACES_ARG ]] || (( WS_FALLBACK )); then
+    need+=("$ws_provider")
+  fi
   (( BAR && DOCTOR )) && doctor_present && need+=("$DOCTOR_ID")
   for try in $(seq 1 15); do
     list="$(omarchy plugin list 2>/dev/null || true)"; missing=()
     for id in "${need[@]}"; do
-      grep -qE "^$id +enabled" <<<"$list" || missing+=("$id")
+      grep -qE "^${id//./\\.} +enabled" <<<"$list" || missing+=("$id")
     done
     (( ${#missing[@]} == 0 )) && break
     nap 2
@@ -1290,9 +1421,10 @@ verify_all() {
     problem "both bars are enabled at once ($bar and $REMOVED_BAR_ID); the shell would load only one"
   fi
   if (( BAR )); then
-    local left right
+    local left right all_bar_ids other_ws
     left="$(jq -r '[.bar.layout.left[]?.id] | join(" ")' "$SJ" 2>/dev/null || true)"
     right="$(jq -r '[.bar.layout.right[]?.id] | join(" ")' "$SJ" 2>/dev/null || true)"
+    all_bar_ids="$(jq -r '[.bar.layout[]?[]?.id] | join(" ")' "$SJ" 2>/dev/null || true)"
     grep -qw orbital.dock <<<"$left" || problem "the dock is not in the left section of the bar (left: ${left:-empty})"
     for w in orbital.tray orbital.indicators orbital.power orbital.keyboard orbital.divider orbital.clock; do
       grep -qw "$w" <<<"$right" || problem "$w is not in the right section of the bar (right: ${right:-empty})"
@@ -1302,8 +1434,17 @@ verify_all() {
     [[ $(awk '{for (i=1;i<=NF;i++) {if ($i=="orbital.keyboard") k=i; if ($i=="orbital.divider") d=i; if ($i=="orbital.clock") c=i}}
                        END {print (k && d && c && k<d && d<c) ? "yes" : "no"}' <<<"$order") == yes ]] \
       || problem "the right side of the bar is out of order (want keyboard, divider, clock: ${order:-empty})"
-    grep -qw orbital.workspaces <<<"$(jq -r '[.bar.layout[]?[]?.id] | join(" ")' "$SJ" 2>/dev/null || true)" \
-      || problem "orbital.workspaces is not in the bar layout"
+    grep -qw "$ws_provider" <<<"$all_bar_ids" \
+      || problem "$ws_provider is not in the bar layout"
+    for other_ws in orbital.workspaces omarchy.workspaces "$SPACES_ID"; do
+      [[ $other_ws == "$ws_provider" ]] && continue
+      grep -qw "$other_ws" <<<"$all_bar_ids" \
+        && problem "conflicting workspace widget $other_ws is still in the bar layout alongside $ws_provider"
+    done
+    if (( FULL || APPLY_LAYOUT )); then
+      [[ $(jq -r '.bar.centerAnchor // ""' "$SJ" 2>/dev/null || true) == "$ws_provider" ]] \
+        || problem "the bar centerAnchor should be $ws_provider with the Orbital layout"
+    fi
     # The full/default Orbital layout is written by this installer, so the bundled bell must be
     # there exactly once (elsewhere the bell is best-effort and not promised), and Quick access
     # items must no longer sit directly on the bar.
