@@ -26,3 +26,4 @@ There is no lock-screen preview: the lock screen is a separate, unbundled plugin
 
 - Fonts used in `preview.png` and `preview-web/` are the system's (Inter with system-ui fallbacks), not redistributed.
 - Omaland and the lock-screen fork are third-party plugins and are not part of this repository. See `docs/NOTICE.md`.
+- [`tornikegomareli/omarchy-spaces`](https://github.com/tornikegomareli/omarchy-spaces) (`tornikegomareli.spaces`, MIT; tested with `v1.8.0` via unpinned upstream URL) is an optional external workspace widget supported by `orbital-workspace-provider` and `orbital.settings`. It is not bundled or vendored in this repository and must be installed manually (`omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces`).
