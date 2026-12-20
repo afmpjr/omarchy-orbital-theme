@@ -961,6 +961,28 @@ function viewActionSpec(viewId) {
 }
 
 /**
+ * Single-quote a string for bash so semicolons, quotes, variables, and spaces
+ * survive an outer `bash -lc` intact as one literal argument.
+ * @param {string} value
+ * @returns {string}
+ */
+function shellQuote(value) {
+  return "'" + String(value === null || value === undefined ? "" : value).replace(/'/g, "'\\''") + "'";
+}
+
+/**
+ * Build the `bar.run(...)` command line for `omarchy-launch-floating-terminal-with-presentation`
+ * with `commandString` quoted as a single argument. Returns "" when blank.
+ * @param {string} commandString
+ * @returns {string}
+ */
+function floatingTerminalCommand(commandString) {
+  var cmd = String(commandString === null || commandString === undefined ? "" : commandString).trim();
+  if (!cmd) return "";
+  return "omarchy-launch-floating-terminal-with-presentation " + shellQuote(cmd);
+}
+
+/**
  * argv of the CLI fix command for one action (JSON on stdout). Empty array
  * for an unknown action so callers can refuse to run it.
  * @param {string} actionId
@@ -3247,6 +3269,8 @@ if (typeof module !== "undefined" && module.exports) {
     LOCAL_ICONS: LOCAL_ICONS,
     findingViewActionId: findingViewActionId,
     viewActionSpec: viewActionSpec,
+    shellQuote: shellQuote,
+    floatingTerminalCommand: floatingTerminalCommand,
     actionFailed: actionFailed,
     coredumpSummary: coredumpSummary,
     coredumpTip: coredumpTip,

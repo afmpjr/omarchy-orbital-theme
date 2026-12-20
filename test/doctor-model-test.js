@@ -4,7 +4,9 @@
 // and canonical internationalization (English default + PT-BR via locale).
 
 var assert = require("assert");
+var childProcess = require("child_process");
 var fs = require("fs");
+var os = require("os");
 var path = require("path");
 var Model = require(path.join(__dirname, "..", "plugins", "orbital.doctor", "DoctorModel.js"));
 var I18n = require(path.join(__dirname, "..", "plugins", "orbital.doctor", "I18n.js"));
@@ -487,6 +489,104 @@ check("the Doctor panel row uses the model view, not a percentage of total RAM",
   assert.ok(panel.indexOf("root.compressedView.note") !== -1, "row shows the already-counted note");
   assert.ok(!/zramData|zPct|I18n\.t\("Compressed"\)/.test(panel), "old used / total (percent) row is gone");
   assert.ok(panel.indexOf('"--zram"') !== -1, "row is fed by the light --zram collector run");
+});
+
+// 14. Floating terminal command quoting (regression for ; splitting in bar.run -> bash -lc)
+check("shellQuote and floatingTerminalCommand preserve semicolons, quotes, and expansions", function() {
+  assert.strictEqual(Model.shellQuote(null), "''");
+  assert.strictEqual(Model.shellQuote("a'b"), "'a'\\''b'");
+  assert.strictEqual(Model.floatingTerminalCommand(""), "");
+  assert.strictEqual(Model.floatingTerminalCommand("   "), "");
+  assert.strictEqual(Model.floatingTerminalCommand(null), "");
+
+  var sample = 'runner=""; p="$HOME/a\'b"; if [[ -x "$p" ]]; then exec "$p"; else echo \'fallback\'; fi';
+  var launch = Model.floatingTerminalCommand(sample);
+  assert.strictEqual(launch.indexOf("omarchy-launch-floating-terminal-with-presentation '"), 0);
+  assert.ok(launch.indexOf("$HOME") !== -1, "$HOME stays unexpanded until terminal bash -c");
+  assert.ok(launch.indexOf("'\\''") !== -1, "embedded single quotes are escaped");
+
+  var panel = fs.readFileSync(path.join(__dirname, "..", "plugins", "orbital.doctor", "Panel.qml"), "utf8");
+  assert.ok(panel.indexOf("Model.floatingTerminalCommand(") !== -1, "Panel.qml uses Model.floatingTerminalCommand");
+  assert.ok(panel.indexOf('"omarchy-launch-floating-terminal-with-presentation " + commandString') === -1,
+    "raw unquoted launcher concatenation must not be present");
+  assert.ok(panel.indexOf('["foot", "-e", "bash", "-c", cmd]') !== -1, "foot fallback remains intact");
+});
+
+check("floatingTerminalCommand delivers semicolons and quotes intact across bash -lc to launcher", function() {
+  var tmp = fs.mkdtempSync(path.join(os.tmpdir(), "doctor-term-quote-"));
+  try {
+    var fakeLauncher = path.join(tmp, "omarchy-launch-floating-terminal-with-presentation");
+    fs.writeFileSync(fakeLauncher,
+      "#!/usr/bin/env bash\n" +
+      "printf 'ARGC=%d\\n' \"$#\"\n" +
+      "cmd=\"$*\"\n" +
+      "presentation_script=\"omarchy-show-logo; $cmd; code=\\$?; if (( code != 130 )); then omarchy-show-done \\$code; fi\"\n" +
+      "bash -c \"$presentation_script\"\n",
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(path.join(tmp, "omarchy-show-logo"), "#!/usr/bin/env bash\necho LOGO_OK\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(tmp, "omarchy-show-done"), "#!/usr/bin/env bash\necho DONE_CODE=$1\n", { mode: 0o755 });
+
+    var fakeInspector = path.join(tmp, "systemd-inspector.sh");
+    fs.writeFileSync(fakeInspector, "#!/usr/bin/env bash\necho INSPECTOR_RAN:$1\n", { mode: 0o755 });
+
+    var env = Object.assign({}, process.env, {
+      PATH: tmp + ":" + process.env.PATH,
+      HOME: tmp,
+      TEST_TOKEN: "it's;ok"
+    });
+
+    // Simulate resolveDoctorScriptCmd(...) with multiple semicolons, quotes, $HOME, and trailing exec
+    var resolverCmd =
+      'runner=""; p="$HOME/systemd-inspector.sh"; ' +
+      'if [[ -x "$p" ]]; then cmd="$p"; else cmd="systemd-inspector.sh"; fi; ' +
+      'if [[ -n "$runner" ]]; then exec "$runner" "$cmd"; else exec "$cmd" \'arg with space\'\\\'\'quote\'; fi';
+
+    var r1 = childProcess.spawnSync("bash", ["-lc", Model.floatingTerminalCommand(resolverCmd)], {
+      env: env,
+      encoding: "utf8"
+    });
+    assert.strictEqual(r1.status, 0, "resolver command through fake launcher failed: " + r1.stderr);
+    assert.ok(r1.stdout.indexOf("ARGC=1\n") !== -1, "launcher must receive exactly 1 argument: " + r1.stdout);
+    assert.ok(r1.stdout.indexOf("LOGO_OK\n") !== -1, "logo must run: " + r1.stdout);
+    assert.ok(r1.stdout.indexOf("INSPECTOR_RAN:arg with space'quote\n") !== -1,
+      "inspector must receive intact arguments without splitting on ;: " + r1.stdout);
+
+    // Command with semicolons, single quotes, double quotes, and env expansion
+    var complexCmd = 'echo "first;part"; echo \'second\'\\\'\'part\'; printf "env=%s\\n" "$TEST_TOKEN"';
+    var r2 = childProcess.spawnSync("bash", ["-lc", Model.floatingTerminalCommand(complexCmd)], {
+      env: env,
+      encoding: "utf8"
+    });
+    assert.strictEqual(r2.status, 0, "complex command failed: " + r2.stderr);
+    assert.ok(r2.stdout.indexOf("ARGC=1\n") !== -1);
+    assert.ok(r2.stdout.indexOf("first;part\nsecond'part\nenv=it's;ok\n") !== -1,
+      "complex quoted command must arrive intact: " + r2.stdout);
+    assert.ok(r2.stdout.indexOf("DONE_CODE=0\n") !== -1);
+
+    // Also test against the real system launcher if installed, with GUI terminal stubbed out
+    var realLauncher = "/usr/bin/omarchy-launch-floating-terminal-with-presentation";
+    if (fs.existsSync(realLauncher)) {
+      fs.unlinkSync(fakeLauncher);
+      fs.writeFileSync(path.join(tmp, "omarchy-restart-gum"), "# stub\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(tmp, "setsid"), "#!/usr/bin/env bash\nexec \"$@\"\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(tmp, "uwsm-app"), "#!/usr/bin/env bash\nshift\nexec \"$@\"\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(tmp, "xdg-terminal-exec"),
+        "#!/usr/bin/env bash\nwhile [[ $# -gt 0 ]]; do if [[ \"$1\" == \"-e\" ]]; then shift; break; fi; shift; done\nexec \"$@\"\n",
+        { mode: 0o755 }
+      );
+      var rReal = childProcess.spawnSync("bash", ["-lc", Model.floatingTerminalCommand(resolverCmd)], {
+        env: env,
+        encoding: "utf8"
+      });
+      assert.strictEqual(rReal.status, 0, "real launcher chain failed: " + rReal.stderr);
+      assert.ok(rReal.stdout.indexOf("LOGO_OK\n") !== -1, "real launcher ran logo: " + rReal.stdout);
+      assert.ok(rReal.stdout.indexOf("INSPECTOR_RAN:arg with space'quote\n") !== -1,
+        "real launcher executed full command intact: " + rReal.stdout);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 console.log("SUCCESS: All " + passed + " doctor model tests passed cleanly!");
