@@ -154,7 +154,9 @@ local function init_orbital_hyprtasking()
     so_path = home .. "/.local/share/orbital-hyprtasking/libhyprtasking.so"
   end
 
-  if not hl.plugin.hyprtasking and file_readable(so_path) and type(hl.plugin.load) == "function" then
+  -- Register the plugin on every config pass: Hyprland's CPluginSystem unloads
+  -- any loaded .so omitted on a subsequent reload pass, causing a reload loop.
+  if file_readable(so_path) and type(hl.plugin.load) == "function" then
     pcall(hl.plugin.load, so_path)
   end
 
