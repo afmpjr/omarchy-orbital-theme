@@ -57,6 +57,7 @@ omarchy theme set orbital
 | `--bar-widgets` | Installs widgets into your existing bar without changing the bar design |
 | `--keep-bar` | Keeps your current bar instead of switching to `orbital.floating-bar` |
 | `--migrate-bar` | Moves a leftover `orbital.bar` (removed from the theme) to `orbital.floating-bar`; without it that bar is kept and the installer warns |
+| `--workspaces orbital\|spaces` | Selects the bar workspace widget: built-in `orbital.workspaces` (default) or external `tornikegomareli.spaces` (must already be installed) |
 | `--keyboard-layouts br,us` | Sets keyboard layouts for the tray widget and toggle |
 | `--dry-run` | Previews changes without touching any files |
 | `--uninstall` | Reverts all theme changes and restores original configurations |
@@ -191,6 +192,23 @@ Example combining built-in ids with a third-party plugin shortcut (`orbital.gdri
   }
 }
 ```
+
+### Optional Third-Party Addon: `omarchy-spaces`
+
+Orbital ships [`orbital.workspaces`](plugins/orbital.workspaces/) as the built-in default workspace widget. If you prefer [`tornikegomareli/omarchy-spaces`](https://github.com/tornikegomareli/omarchy-spaces) (`tornikegomareli.spaces`, MIT), Orbital supports switching to it cleanly while keeping it strictly external (**zero vendoring** and **never auto-installed**).
+
+- **Install externally (unpinned upstream URL; verified against `v1.8.0`):**
+  ```bash
+  omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces
+  ```
+- **Switch workspace provider:**
+  - **Orbital Settings:** Open **Orbital Settings** (`omarchy-shell shell toggle orbital.settings`) &rarr; **Widgets** &rarr; **Workspaces widget**. When `tornikegomareli.spaces` is not installed, the option stays disabled and displays the copyable external install command above.
+  - **Terminal Setup:** Run `orbital-setup` &rarr; **Widgets** &rarr; **Workspaces widget**.
+  - **CLI / Installer:** Pass `--workspaces spaces` to `./install.sh` (e.g. `./install.sh --full --workspaces spaces` or `./install.sh --bar-widgets --workspaces spaces`), or switch later with `orbital-workspace-provider spaces` / `orbital-workspace-provider orbital` (updates `shell.json` atomically with a timestamped backup and suppresses `omarchy.workspaces` so no duplicate workspace widget appears).
+- **Recommended theme alignment:** Set `"pillColors": "theme"` in the `tornikegomareli.spaces` widget settings (default is `"neutral"`) so workspace pills follow Orbital's `#39A9FF` accent.
+- **Privacy note (`chromiumFavicons`):** `chromiumFavicons` is `false` by default in `omarchy-spaces`. Enabling it runs `scripts/chromium-favicon`, which reads local Chromium `History` and `Favicons` SQLite databases (copied read-only to a temporary directory, with no outbound network traffic) and caches icons in `~/.cache/spaces-favicons`. Leave `chromiumFavicons` disabled if you do not want workspace scripts inspecting local browsing history metadata.
+- **Agent `hooks/` (manual-only):** `omarchy-spaces` ships optional coding-agent hooks (`hooks/`). Orbital never installs, enables, or manages those hooks; wire them manually upstream only if you choose to use them.
+- **Fallback & uninstall:** If `tornikegomareli.spaces` is removed from disk, `./install.sh` warns and falls back to `orbital.workspaces`. `./install.sh --uninstall` removes `~/.local/bin/orbital-workspace-provider` and leaves `tornikegomareli.spaces` and `~/.cache/spaces-favicons` untouched.
 
 ### Upgrades & Rollback
 

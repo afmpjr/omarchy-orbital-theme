@@ -4,6 +4,12 @@ All notable changes to the Orbital theme.
 
 ## Unreleased
 
+- Added optional external workspace provider support for [`tornikegomareli/omarchy-spaces`](https://github.com/tornikegomareli/omarchy-spaces) (`tornikegomareli.spaces`, zero vendoring, zero auto-install):
+  - `bin/orbital-workspace-provider` switches atomically between `orbital.workspaces` (default) and `tornikegomareli.spaces` with strict allowlist validation, `flock`, timestamped backups, automatic rollback, `--detached` support, and mutual exclusivity with `omarchy.workspaces`.
+  - `install.sh` adds `--workspaces orbital|spaces`, preserves an existing `tornikegomareli.spaces` setup on upgrades, falls back cleanly to `orbital.workspaces` with a warning if `spaces` is missing on disk, and preserves third-party `tornikegomareli.spaces` + `~/.cache/spaces-favicons` on `--uninstall`.
+  - `orbital.settings` (**Widgets** tab) and `bin/orbital-setup` expose a **Workspaces widget** selector with passive detection, a copyable manual `omarchy plugin add` hint when missing, and PT-BR translations in `plugins/orbital.ui/I18n.js` (Decision 55).
+  - Documented external installation, `pillColors: "theme"`, `chromiumFavicons` (`false` by default; local SQLite read-only privacy note), and manual-only agent `hooks/` in `README.md`, `plugins/orbital.settings/README.md`, and `CREDITS.md`.
+
 - Fix `orbital.doctor` floating terminal buttons ("Show failed services", "Open report", and custom memory commands with `;` or quotes) opening an empty terminal: `runTerminalCommand` now single-quotes the command via `Model.floatingTerminalCommand` so `bar.run` (`bash -lc`) passes it as one intact argument to `omarchy-launch-floating-terminal-with-presentation`.
 - Fix orbital.tray ignoring quickAccess, pinned and hidden when the shell passes native QML sequences (`V4Sequence` /
   `QVariantList` proxies from `shell.json` `bar.layout` `Repeater` `modelData` and `property var`, where `Array.isArray()` returns
