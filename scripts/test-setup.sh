@@ -111,6 +111,28 @@ printf 'jjj\njj\n\nq' | timeout 15 bash "$SETUP" >/dev/null 2>&1 || bad "setup s
 [[ $("$REPO/bin/orbital-workspace-provider" --status) == "orbital.workspaces" ]] || bad "setup did not switch back to orbital.workspaces"
 (( fail == 0 )) && ok "widgets workspace-provider switches cleanly between orbital.workspaces and tornikegomareli.spaces"
 
+# 10. extras -> workspace overview (Hyprtasking): missing .so shows manual build hint and never enables
+out="$(printf 'jjjjjjjjj\njj\n\n\nq' | timeout 15 bash "$SETUP" 2>&1 || true)"
+grep -q "https://github.com/afmpjr/orbital-hyprtasking" <<<"$out" || bad "missing overview manual build hint in orbital-setup"
+[[ ! -e $HOME/.local/state/omarchy/orbital-hyprtasking.json ]] || bad "missing .so wrote orbital-hyprtasking.json"
+(( fail == 0 )) && ok "extras overview shows manual build hint when libhyprtasking.so is absent"
+
+# 11. extras -> workspace overview (Hyprtasking): enable, layout, hotkey, disable
+mkdir -p "$HOME/.local/share/orbital-hyprtasking"
+printf 'stub so\n' > "$HOME/.local/share/orbital-hyprtasking/libhyprtasking.so"
+printf 'require("default.hypr.omarchy")\n' > "$HOME/.config/hypr/hyprland.lua"
+printf 'jjjjjjjjj\njj\n\nq' | timeout 15 bash "$SETUP" >/dev/null 2>&1 || bad "setup enable overview failed"
+[[ $(jq -r '.enabled' "$HOME/.local/state/omarchy/orbital-hyprtasking.json") == true ]] || bad "setup did not enable overview"
+grep -q 'require("hypr.orbital-hyprtasking")' "$HOME/.config/hypr/hyprland.lua" || bad "setup did not require hypr.orbital-hyprtasking"
+printf 'jjjjjjjjj\njj\nj\nj\nq' | timeout 15 bash "$SETUP" >/dev/null 2>&1 || bad "setup overview layout failed"
+[[ $(jq -r '.layout' "$HOME/.local/state/omarchy/orbital-hyprtasking.json") == grid ]] || bad "setup did not set overview layout to grid"
+printf 'jjjjjjjjj\njj\njj\nj\nq' | timeout 15 bash "$SETUP" >/dev/null 2>&1 || bad "setup overview hotkey failed"
+[[ $(jq -r '.hotkey' "$HOME/.local/state/omarchy/orbital-hyprtasking.json") == "SUPER + GRAVE" ]] || bad "setup did not set overview hotkey to SUPER + GRAVE"
+printf 'jjjjjjjjj\njj\n\nq' | timeout 15 bash "$SETUP" >/dev/null 2>&1 || bad "setup disable overview failed"
+[[ $(jq -r '.enabled' "$HOME/.local/state/omarchy/orbital-hyprtasking.json") == false ]] || bad "setup did not disable overview"
+! grep -q 'hypr.orbital-hyprtasking' "$HOME/.config/hypr/hyprland.lua" || bad "setup did not remove hypr.orbital-hyprtasking require"
+(( fail == 0 )) && ok "extras overview toggles, sets layout/hotkey, and disables cleanly"
+
 rm -rf "$T"
 if (( fail > 0 )); then echo "SETUP TESTS: $fail failed"; exit 1; fi
 echo "SETUP TESTS: all $pass passed"

@@ -48,6 +48,12 @@ Item {
   readonly property string spacesInstallCmd: "omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces"
   property string pWorkspaceProvider: "orbital.workspaces"
   property bool pSpacesInstalled: false
+  readonly property string overviewInstallCmd: "git clone https://github.com/afmpjr/orbital-hyprtasking && cd orbital-hyprtasking && bash scripts/build.sh"
+  property bool pOverviewInstalled: false
+  property bool pOverviewEnabled: false
+  property string pOverviewLayout: "auto"
+  property string pOverviewHotkey: "SUPER + TAB"
+  property bool pMacosPreset: false
 
   function tr(s) { return OrbitalUi.OrbitalI18n.t(s) }
 
@@ -174,6 +180,9 @@ Item {
       case "gaps": root.pGaps = value; break
       case "shortcuts": root.pShortcutStyle = value; break
       case "workspace-provider": root.pWorkspaceProvider = value; break
+      case "overview": root.pOverviewEnabled = value === "true"; break
+      case "overview-layout": root.pOverviewLayout = value; break
+      case "overview-hotkey": root.pOverviewHotkey = value; break
       case "reset-pins": root.pResetPins = value === "true"; break
       case "restore-pins": break // no local option state; the change script restores the file
     }
@@ -203,6 +212,11 @@ Item {
 
   function copySpacesCommand() {
     Quickshell.execDetached(["wl-copy", "--", root.spacesInstallCmd])
+    root.statusText = root.tr("External install command copied.")
+  }
+
+  function copyOverviewCommand() {
+    Quickshell.execDetached(["wl-copy", "--", root.overviewInstallCmd])
     root.statusText = root.tr("External install command copied.")
   }
 
@@ -240,6 +254,11 @@ Item {
         root.pShortcutStyle = String(state.shortcutStyle || (state.windowsKeys ? "windows" : "default"))
         root.pWorkspaceProvider = String(state.workspaceProvider || "orbital.workspaces")
         root.pSpacesInstalled = state.spacesInstalled === true
+        root.pOverviewInstalled = state.overviewInstalled === true
+        root.pOverviewEnabled = state.overviewEnabled === true
+        root.pOverviewLayout = String(state.overviewLayout || "auto")
+        root.pOverviewHotkey = String(state.overviewHotkey || "SUPER + TAB")
+        root.pMacosPreset = state.macosPreset === true
         root.pAvatarMode = "keep"
         root.pAvatarPath = ""
         root.pResetPins = false
@@ -1084,17 +1103,195 @@ Item {
               }
             }
 
-            Item {
+            Flickable {
               anchors.fill: parent
               visible: root.sectionIndex === 9
+              clip: true
+              contentWidth: width
+              contentHeight: extrasCol.implicitHeight
               Column {
-                anchors.fill: parent
+                id: extrasCol
+                width: parent.width
                 spacing: Style.space(8)
                 SectionTitle { label: "Extras" }
                 SectionTitle { label: "Keyboard shortcut style" }
                 OptionRow { label: "Default"; sub: "Keep Omarchy shortcuts"; selected: root.pShortcutStyle === "default"; onActivated: root.setPreference("shortcuts", "default") }
                 OptionRow { label: "Mac-style"; sub: "⌘ uses Super; ⌥ uses Alt; app shortcuts use Ctrl"; selected: root.pShortcutStyle === "mac"; onActivated: root.setPreference("shortcuts", "mac") }
                 OptionRow { label: "Windows-style"; sub: "Super+R, Super+E and friends"; selected: root.pShortcutStyle === "windows"; onActivated: root.setPreference("shortcuts", "windows") }
+                SectionTitle { label: root.tr("Workspace overview (Hyprtasking)") }
+                OptionRow {
+                  enabled: root.pOverviewInstalled
+                  isSwitch: true
+                  switchOn: root.pOverviewEnabled
+                  label: root.tr("Workspace overview")
+                  sub: root.pOverviewInstalled
+                    ? root.tr("Optional external Hyprtasking plugin")
+                    : root.tr("Not installed — build externally with the command below")
+                  onActivated: if (root.pOverviewInstalled) root.setPreference("overview", root.pOverviewEnabled ? "false" : "true")
+                }
+                Rectangle {
+                  visible: !root.pOverviewInstalled
+                  width: parent.width
+                  height: Math.max(Style.space(62), overviewNoticeCol.implicitHeight + Style.space(16))
+                  radius: Style.space(8)
+                  color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.06)
+                  border.width: 1
+                  border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.16)
+                  Row {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: Style.space(10)
+                    anchors.rightMargin: Style.space(10)
+                    spacing: Style.space(8)
+                    Column {
+                      id: overviewNoticeCol
+                      width: parent.width - copyOverviewBtn.width - parent.spacing
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: Style.space(2)
+                      Text {
+                        width: parent.width
+                        text: root.tr("External Hyprland plugin (not bundled):")
+                        textFormat: Text.PlainText
+                        color: root.foreground
+                        opacity: 0.75
+                        font.family: root.fontFamily
+                        font.pixelSize: Math.max(7, Style.font.bodySmall - 2)
+                        elide: Text.ElideRight
+                      }
+                      TextEdit {
+                        width: parent.width
+                        text: root.overviewInstallCmd
+                        readOnly: true
+                        selectByMouse: true
+                        color: Color.accent
+                        font.family: root.fontFamily
+                        font.pixelSize: Math.max(7, Style.font.bodySmall - 3)
+                        wrapMode: TextEdit.WrapAnywhere
+                      }
+                    }
+                    Rectangle {
+                      id: copyOverviewBtn
+                      readonly property bool keyboardTarget: true
+                      activeFocusOnTab: true
+                      width: Style.space(66)
+                      height: Style.space(28)
+                      radius: Style.space(6)
+                      anchors.verticalCenter: parent.verticalCenter
+                      color: copyOverviewMouse.containsMouse
+                        ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.22)
+                        : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.1)
+                      border.width: copyOverviewBtn.activeFocus ? 2 : 1
+                      border.color: copyOverviewBtn.activeFocus ? Color.accent : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.25)
+                      Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Escape) {
+                          root.close()
+                          event.accepted = true
+                        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                          root.moveKeyboardFocus(copyOverviewBtn, event.key === Qt.Key_Down)
+                          event.accepted = true
+                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                          root.copyOverviewCommand()
+                          event.accepted = true
+                        }
+                      }
+                      Text {
+                        anchors.centerIn: parent
+                        text: root.tr("Copy")
+                        textFormat: Text.PlainText
+                        color: root.foreground
+                        font.family: root.fontFamily
+                        font.pixelSize: Math.max(7, Style.font.bodySmall - 2)
+                      }
+                      MouseArea {
+                        id: copyOverviewMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.copyOverviewCommand()
+                      }
+                    }
+                  }
+                }
+                SectionTitle { visible: root.pOverviewInstalled; label: root.tr("Overview layout") }
+                OptionRow {
+                  visible: root.pOverviewInstalled
+                  enabled: root.pOverviewInstalled
+                  label: root.tr("Auto (adaptive)")
+                  sub: root.tr("Linear when <=4 occupied workspaces, Grid otherwise")
+                  selected: root.pOverviewLayout === "auto"
+                  onActivated: root.setPreference("overview-layout", "auto")
+                }
+                OptionRow {
+                  visible: root.pOverviewInstalled
+                  enabled: root.pOverviewInstalled
+                  label: root.tr("Grid")
+                  sub: root.tr("3x3 grid overview")
+                  selected: root.pOverviewLayout === "grid"
+                  onActivated: root.setPreference("overview-layout", "grid")
+                }
+                OptionRow {
+                  visible: root.pOverviewInstalled
+                  enabled: root.pOverviewInstalled
+                  label: root.tr("Linear")
+                  sub: root.tr("Horizontal workspace strip")
+                  selected: root.pOverviewLayout === "linear"
+                  onActivated: root.setPreference("overview-layout", "linear")
+                }
+                SectionTitle { visible: root.pOverviewInstalled; label: root.tr("Overview hotkey") }
+                OptionRow {
+                  visible: root.pOverviewInstalled
+                  enabled: root.pOverviewInstalled
+                  label: "SUPER + TAB"
+                  sub: root.tr("Default overview shortcut")
+                  selected: root.pOverviewHotkey === "SUPER + TAB"
+                  onActivated: root.setPreference("overview-hotkey", "SUPER + TAB")
+                }
+                OptionRow {
+                  visible: root.pOverviewInstalled
+                  enabled: root.pOverviewInstalled
+                  label: "SUPER + GRAVE"
+                  sub: root.tr("Alternative shortcut (avoids Super+Tab conflict)")
+                  selected: root.pOverviewHotkey === "SUPER + GRAVE"
+                  onActivated: root.setPreference("overview-hotkey", "SUPER + GRAVE")
+                }
+                OptionRow {
+                  visible: root.pOverviewInstalled
+                  enabled: root.pOverviewInstalled
+                  label: "SUPER + O"
+                  sub: root.tr("Dedicated overview shortcut")
+                  selected: root.pOverviewHotkey === "SUPER + O"
+                  onActivated: root.setPreference("overview-hotkey", "SUPER + O")
+                }
+                OptionRow {
+                  visible: root.pOverviewInstalled
+                  enabled: root.pOverviewInstalled
+                  label: "SUPER + W"
+                  sub: root.tr("Window/overview shortcut")
+                  selected: root.pOverviewHotkey === "SUPER + W"
+                  onActivated: root.setPreference("overview-hotkey", "SUPER + W")
+                }
+                Rectangle {
+                  visible: root.pOverviewInstalled && (root.pMacosPreset || root.pShortcutStyle === "mac") && root.pOverviewHotkey === "SUPER + TAB"
+                  width: parent.width
+                  height: Math.max(Style.space(42), macosWarnText.implicitHeight + Style.space(12))
+                  radius: Style.space(8)
+                  color: Qt.rgba(1, 0.72, 0.25, 0.14)
+                  border.width: 1
+                  border.color: Qt.rgba(1, 0.72, 0.25, 0.45)
+                  Text {
+                    id: macosWarnText
+                    anchors.fill: parent
+                    anchors.margins: Style.space(8)
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.WordWrap
+                    text: root.tr("Mac-style / macos-like preset uses Super+Tab for Cmd+Tab; choose another hotkey such as Super+Grave to avoid conflict.")
+                    textFormat: Text.PlainText
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Math.max(7, Style.font.bodySmall - 2)
+                  }
+                }
                 OptionRow {
                   label: "Reset dock pins"
                   sub: "Asks first; your pins are backed up"

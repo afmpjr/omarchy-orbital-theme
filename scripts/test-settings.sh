@@ -173,3 +173,48 @@ grep -q 'omarchy plugin add https://github.com/tornikegomareli/omarchy-spaces' "
 grep -q 'enabled: root.pSpacesInstalled' "$REPO/plugins/orbital.settings/Settings.qml"
 grep -q 'setPreference("workspace-provider"' "$REPO/plugins/orbital.settings/Settings.qml"
 ok "Settings.qml exposes workspace-provider selector and unavailable external install hint"
+
+# Workspace overview (Hyprtasking): passive detection, opt-in default false, allowlist, atomic state
+rm -f "$HOME/.local/state/omarchy/orbital-hyprtasking.json" "$HYPR/keybindings-preset"
+state=$("$PLUGINS/orbital.settings/orbital-settings-state")
+[[ $(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["overviewInstalled"], d["overviewEnabled"], d["overviewLayout"], d["overviewHotkey"], d["macosPreset"])' "$state") == "False False auto SUPER + TAB False" ]]
+! "$PLUGINS/orbital.settings/orbital-settings-change" overview true >/dev/null 2>&1
+for bad_ov in maybe "" "1"; do
+  ! "$PLUGINS/orbital.settings/orbital-settings-change" overview "$bad_ov" >/dev/null 2>&1
+done
+for bad_lay in vertical "" "auto;rm"; do
+  ! "$PLUGINS/orbital.settings/orbital-settings-change" overview-layout "$bad_lay" >/dev/null 2>&1
+done
+for bad_hk in "SUPER + X" "SUPER+TAB" "bad;cmd" ""; do
+  ! "$PLUGINS/orbital.settings/orbital-settings-change" overview-hotkey "$bad_hk" >/dev/null 2>&1
+done
+! grep -q 'hypr.orbital-hyprtasking' "$HYPR/hyprland.lua"
+ok "overview enforces strict allowlists and rejects enabling when libhyprtasking.so is absent"
+
+mkdir -p "$HOME/.local/share/orbital-hyprtasking"
+printf 'stub so\n' > "$HOME/.local/share/orbital-hyprtasking/libhyprtasking.so"
+cp "$REPO/hypr/orbital-hyprtasking.lua" "$HYPR/orbital-hyprtasking.lua"
+printf 'macos-like\n' > "$HYPR/keybindings-preset"
+state=$("$PLUGINS/orbital.settings/orbital-settings-state")
+[[ $(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["overviewInstalled"], d["macosPreset"])' "$state") == "True True" ]]
+
+change overview true
+grep -q 'require("hypr.orbital-hyprtasking")' "$HYPR/hyprland.lua"
+change overview-layout grid
+change overview-hotkey "SUPER + GRAVE"
+state=$("$PLUGINS/orbital.settings/orbital-settings-state")
+[[ $(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["overviewEnabled"], d["overviewLayout"], d["overviewHotkey"])' "$state") == "True grid SUPER + GRAVE" ]]
+[[ $(jq -r '[.enabled, .layout, .hotkey, .override_macos_tab] | @tsv' "$HOME/.local/state/omarchy/orbital-hyprtasking.json") == $'true\tgrid\tSUPER + GRAVE\tfalse' ]]
+
+change overview false
+! grep -q 'hypr.orbital-hyprtasking' "$HYPR/hyprland.lua"
+state=$("$PLUGINS/orbital.settings/orbital-settings-state")
+[[ $(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["overviewEnabled"], d["overviewLayout"], d["overviewHotkey"])' "$state") == "False grid SUPER + GRAVE" ]]
+ok "overview toggles opt-in state and Hyprland require atomically"
+
+grep -q 'https://github.com/afmpjr/orbital-hyprtasking' "$REPO/plugins/orbital.settings/Settings.qml"
+grep -q 'enabled: root.pOverviewInstalled' "$REPO/plugins/orbital.settings/Settings.qml"
+grep -q 'setPreference("overview"' "$REPO/plugins/orbital.settings/Settings.qml"
+grep -q 'setPreference("overview-layout"' "$REPO/plugins/orbital.settings/Settings.qml"
+grep -q 'setPreference("overview-hotkey"' "$REPO/plugins/orbital.settings/Settings.qml"
+ok "Settings.qml exposes overview controls and manual external install hint"

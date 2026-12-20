@@ -664,11 +664,24 @@ ok "graceful fallback to orbital.workspaces when spaces was removed from disk"
 # --uninstall removes ~/.local/bin/orbital-workspace-provider and preserves external spaces & ~/.cache/spaces-favicons.
 mkdir -p "$HOME/.config/omarchy/plugins/tornikegomareli.spaces"
 printf '{"schemaVersion":1,"id":"tornikegomareli.spaces","name":"Spaces"}\n' > "$HOME/.config/omarchy/plugins/tornikegomareli.spaces/manifest.json"
+printf 'favicon\n' > "$HOME/.cache/spaces-favicons/example.ico"
+# Re-install --full to also verify opt-in orbital-hyprtasking artifacts and uninstall preservation of external .so
+"$REPO/install.sh" --full --no-restart >/dev/null 2>"$HOME/err.log" || { cat "$HOME/err.log"; bad "reinstall for hyprtasking check failed"; }
+[[ -f $HOME/.config/hypr/orbital-hyprtasking.lua ]] || bad "install did not copy hypr/orbital-hyprtasking.lua"
+[[ -x $HOME/.local/bin/orbital-hyprtasking ]] || bad "install did not install ~/.local/bin/orbital-hyprtasking"
+! grep -q 'orbital-hyprtasking' "$HOME/.config/hypr/hyprland.lua" || bad "install enabled orbital-hyprtasking by default (must be opt-in)"
+mkdir -p "$HOME/.local/share/orbital-hyprtasking"
+printf 'external so\n' > "$HOME/.local/share/orbital-hyprtasking/libhyprtasking.so"
+printf '{"enabled":false,"layout":"auto","hotkey":"SUPER + TAB","override_macos_tab":false}\n' > "$HOME/.local/state/omarchy/orbital-hyprtasking.json"
 "$REPO/install.sh" --uninstall --no-restart >/dev/null
 [[ ! -e $HOME/.local/bin/orbital-workspace-provider ]] || bad "uninstall left ~/.local/bin/orbital-workspace-provider"
+[[ ! -e $HOME/.local/bin/orbital-hyprtasking ]] || bad "uninstall left ~/.local/bin/orbital-hyprtasking"
+[[ ! -e $HOME/.config/hypr/orbital-hyprtasking.lua ]] || bad "uninstall left ~/.config/hypr/orbital-hyprtasking.lua"
+[[ ! -e $HOME/.local/state/omarchy/orbital-hyprtasking.json ]] || bad "uninstall left ~/.local/state/omarchy/orbital-hyprtasking.json"
+[[ -f $HOME/.local/share/orbital-hyprtasking/libhyprtasking.so ]] || bad "uninstall deleted external ~/.local/share/orbital-hyprtasking/libhyprtasking.so"
 [[ -d $HOME/.config/omarchy/plugins/tornikegomareli.spaces ]] || bad "uninstall deleted third-party tornikegomareli.spaces"
 [[ -f $HOME/.cache/spaces-favicons/example.ico ]] || bad "uninstall deleted ~/.cache/spaces-favicons"
-ok "--uninstall removes orbital helper and preserves external spaces + favicon cache"
+ok "--uninstall removes orbital helpers/state and preserves external spaces, favicon cache, and libhyprtasking.so"
 export HOME="$SAVED_HOME"
 
 echo "ALL PASSED"
